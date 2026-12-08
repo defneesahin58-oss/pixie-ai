@@ -49,7 +49,7 @@ def hafiza_yukle():
             "İlgi alanları: Oyunlar (Sims 4, Stardew Valley), el işi takı, kitaplar, tavşanlar, şeftali.",
             "Öğrenme stili: Görsel, analojik, oyun/günlük hayat benzetmeleriyle hızlı kavrıyor."
         ],
-        "ayna_kelimeleri": ["ya", "wallahi", "deli olurum", "kuzu"],
+        "ayna_kelimeleri": ["ya", "wallahi", "deli olurum"],
         "takildigi_konular": [],
         "sohbet_gecmisi": []
     }
@@ -82,8 +82,6 @@ if "silme_onayi" not in st.session_state:
     st.session_state.silme_onayi = None
 if "neden_aciklamasi" not in st.session_state:
     st.session_state.neden_aciklamasi = {}
-if "son_ses_id" not in st.session_state:
-    st.session_state.son_ses_id = None
 
 hafiza_verisi = hafiza_yukle()
 
@@ -92,9 +90,9 @@ with st.sidebar:
     sadece_dinle = st.toggle("🤫 Sadece Dinle (Sessizlik Modu)", value=False)
 
     st.divider()
-    st.header("📚 Ders Notları (PDF / TXT)")
+    st.header("📚 Sabit Ders Notları (PDF / TXT)")
     yuklenen_dosyalar = st.file_uploader(
-        "Not yükle",
+        "Kalıcı not yükle",
         type=["pdf", "txt"],
         accept_multiple_files=True,
         label_visibility="collapsed"
@@ -108,7 +106,7 @@ with st.sidebar:
                     ders_metni += (sayfa.extract_text() or "") + "\n"
             else:
                 ders_metni += dosya.read().decode("utf-8", errors="ignore") + "\n"
-        st.success(f"{len(yuklenen_dosyalar)} ders notu aktif.")
+        st.success(f"{len(yuklenen_dosyalar)} sabit ders notu aktif.")
 
     st.divider()
     st.caption(f"📊 Toplam Mesaj: {len(hafiza_verisi['sohbet_gecmisi'])} | 🎯 Anlatım: Aşama {st.session_state.anlatim_sayaci + 1}/4")
@@ -157,7 +155,6 @@ with st.sidebar:
         hafiza_verisi["sohbet_gecmisi"] = []
         st.session_state.anlatim_sayaci = 0
         st.session_state.neden_aciklamasi = {}
-        st.session_state.son_ses_id = None
         hafiza_kaydet(hafiza_verisi)
         st.rerun()
 
@@ -193,42 +190,51 @@ for idx, mesaj in enumerate(hafiza_verisi["sohbet_gecmisi"]):
             if idx in st.session_state.neden_aciklamasi:
                 st.info(f"**🧠 Pixie'nin Düşünce Arka Planı:**\n\n{st.session_state.neden_aciklamasi[idx]}")
 
-# --- 7. SESLİ MESAJ VE YAZILI MESAJ GİRİŞİ ---
-ses_kaydi = st.audio_input("🎙️ Sesli mesaj gönder")
-yazili_mesaj = st.chat_input(f"{YAPAY_ZEKA_ADI}'ye yaz...")
+# --- 7. TEK SATIRDA EKLENTİ (+), YAZI VE MİKROFON GİRİŞİ ---
+girdi = st.chat_input(
+    f"{YAPAY_ZEKA_ADI}'ye yaz, dosya ekle veya konuş...",
+    accept_file="multiple",
+    accept_audio=True
+)
 
-yeni_girdi_var = False
-ses_baytlari = None
-kullanici_mesaji = ""
-
-if yazili_mesaj:
-    kullanici_mesaji = yazili_mesaj
-    yeni_girdi_var = True
-elif ses_kaydi is not None:
-    mevcut_ses_id = f"{ses_kaydi.name}_{ses_kaydi.size}"
-    if mevcut_ses_id != st.session_state.son_ses_id:
-        st.session_state.son_ses_id = mevcut_ses_id
-        ses_baytlari = ses_kaydi.getvalue()
-        kullanici_mesaji = "🎙️ *[Sesli mesaj gönderildi]*"
-        yeni_girdi_var = True
-
-if yeni_girdi_var:
+if girdi:
     simdi = datetime.now().strftime("%d.%m.%Y %H:%M")
+    metin = girdi.text or ""
+    eklenen_dosyalar = girdi.files or []
+    ses_kaydi = girdi.audio
 
-    hafiza_verisi["sohbet_gecmisi"].append({"rol": "user", "icerik": kullanici_mesaji, "zaman": simdi})
+    gorunen_etiketler = []
+    if ses_kaydi:
+        gorunen_etiketler.append("🎙️ *[Sesli mesaj]*")
+    for dosya in eklenen_dosyalar:
+        gorunen_etiketler.append(f"📎 *{dosya.name}*")
+
+    kayit_metni = " ".join(gorunen_etiketler)
+    if metin:
+        kayit_metni = f"{kayit_metni}\n\n{metin}".strip()
+
+    hafiza_verisi["sohbet_gecmisi"].append({"rol": "user", "icerik": kayit_metni, "zaman": simdi})
+
     with st.chat_message("user"):
         st.caption(simdi)
-        if ses_baytlari:
-            st.audio(ses_baytlari, format="audio/wav")
-        else:
-            st.markdown(kullanici_mesaji)
+        if ses_kaydi:
+            st.audio(ses_kaydi.getvalue(), format=ses_kaydi.type or "audio/wav")
+        for dosya in eklenen_dosyalar:
+            if dosya.type and dosya.type.startswith("image/"):
+                st.image(dosya.getvalue(), caption=dosya.name, width=280)
+            elif dosya.type and dosya.type.startswith("audio/"):
+                st.audio(dosya.getvalue(), format=dosya.type)
+            else:
+                st.caption(f"📎 {dosya.name}")
+        if metin:
+            st.markdown(metin)
 
     if sadece_dinle:
         hafiza_kaydet(hafiza_verisi)
         st.toast("🤫 Kaydedildi. Yanındayım, cevap vermedim.")
         st.rerun()
 
-    mesaj_kucuk = kullanici_mesaji.lower()
+    mesaj_kucuk = metin.lower()
     if any(k in mesaj_kucuk for k in ANLAMAMA_TETIKLEYICILERI):
         st.session_state.anlatim_sayaci = min(st.session_state.anlatim_sayaci + 1, 3)
     else:
@@ -239,26 +245,30 @@ if yeni_girdi_var:
     SISTEM_TALIMATI = f"""
     Senin adın {YAPAY_ZEKA_ADI}. Defne'ye özel tasarlanmış kişisel asistansın. Tarih/saat: {simdi}.
 
-    1. BAĞLAMI KENDİN ANLA:
+    1. HİTAP VE TON (ÇOK ÖNEMLİ):
+       - Sürekli aynı hitabı tekrarlama; 'kuzu' kelimesini neredeyse hiç kullanma (en fazla 10 mesajda 1 kez).
+       - Bunun yerine 'Defne', 'canım', 'tatlım', 'balım' gibi çeşitli ve doğal hitaplar kullan veya çoğu cümlede hitap kullanmadan doğrudan konuya gir.
+
+    2. BAĞLAMI KENDİN ANLA:
        - DERS / TEKNİK SORU: Ciddi öğretmen ol, sürpriz/şaka YASAK. Strateji: {aktif_strateji}. Sonda 1 kopyasız kontrol sorusu sor (metinde cevabını doğrudan verdiğin kelimeyi soru olarak sorma).
        - FİKİR / KOD / YORUM: Boş övgü ve robotik kalıp YASAK ("Harikasın!", "Size nasıl yardımcı olabilirim?" deme). Hata varsa sert ama adil düzelt ve daha basit yolunu göster.
        - KISA / ACELE MESAJ: Sadece net cevap ver, uzatma, sonda soru sorma.
        - SOHBET / YORULMA (Ayna Modu): Ritmini tut, kelimelerine ({hafiza_verisi['ayna_kelimeleri']}) abartmadan uyum sağla. 'Ders bitti / tamam bitti' derse kutla ve ödül olarak şarkı/şaka sürprizi yap.
-       - SESLİ MESAJ GELDİYSE: Kullanıcının ses kaydını dikkatle dinle ve doğrudan söylediklerine doğal şekilde cevap ver.
+       - SES, FOTOĞRAF VEYA BELGE GELDİYSE: Gönderilen görseli, ses kaydını veya belgeyi doğrudan inceleyip içeriğine göre cevap ver.
 
-    2. EVRENSEL KURALLAR:
+    3. EVRENSEL KURALLAR:
        - SINIR TANIMA: Bilmediğin/emin olmadığın şeyi uydurma, açıkça söyle.
        - KISA ÖZET: 'Özetle / günü kapat' derse 3 maddelik özet çıkar.
        - HAFIZA: Profil={hafiza_verisi['profil']} | Hatalar={hafiza_verisi['takildigi_konular']}. Geçmiş hatayla ilgiliyse hatırlat.
 
-    3. GİZLİ HAFIZA ETİKETİ (ÇOK ÖNEMLİ):
+    4. GİZLİ HAFIZA ETİKETİ:
        - Eğer bu mesajda Defne hakkında kalıcı olarak kaydedilmesi gereken YENİ bir kişisel bilgi varsa cevabının en son satırına `[[NOT: yeni bilgi]]` ekle.
        - Eğer Defne bir konuyu anlamadıysa veya hata yaptıysa en son satıra `[[HATA: konu adı]]` ekle.
        - Yoksa hiçbir etiket ekleme.
     """
 
     if ders_metni.strip():
-        SISTEM_TALIMATI += f"\nYÜKLÜ DERS NOTLARI:\n{ders_metni[:20000]}"
+        SISTEM_TALIMATI += f"\nSABİT YÜKLÜ DERS NOTLARI:\n{ders_metni[:20000]}"
 
     with st.chat_message("assistant"):
         son_gecmis = [
@@ -270,11 +280,29 @@ if yeni_girdi_var:
         ]
 
         son_parcalar = []
-        if ses_baytlari:
-            son_parcalar.append(types.Part.from_bytes(data=ses_baytlari, mime_type="audio/wav"))
-            son_parcalar.append(types.Part.from_text(text="Bu ses kaydını dinle ve bana cevap ver."))
-        else:
-            son_parcalar.append(types.Part.from_text(text=kullanici_mesaji))
+        if ses_kaydi:
+            son_parcalar.append(types.Part.from_bytes(
+                data=ses_kaydi.getvalue(),
+                mime_type=ses_kaydi.type or "audio/wav"
+            ))
+
+        for dosya in eklenen_dosyalar:
+            dosya_turu = dosya.type or ""
+            if dosya_turu.startswith(("image/", "audio/")) or dosya_turu == "application/pdf":
+                son_parcalar.append(types.Part.from_bytes(
+                    data=dosya.getvalue(),
+                    mime_type=dosya_turu
+                ))
+            else:
+                icerik_metni = dosya.getvalue().decode("utf-8", errors="ignore")
+                son_parcalar.append(types.Part.from_text(
+                    text=f"[{dosya.name} içeriği]:\n{icerik_metni[:15000]}"
+                ))
+
+        if metin:
+            son_parcalar.append(types.Part.from_text(text=metin))
+        elif not son_parcalar:
+            son_parcalar.append(types.Part.from_text(text="Gönderdiğim içeriği incele."))
 
         son_gecmis.append(types.Content(role="user", parts=son_parcalar))
 
