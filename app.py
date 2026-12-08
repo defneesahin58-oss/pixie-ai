@@ -17,7 +17,7 @@ except Exception:
 
 client = genai.Client(api_key=API_KEY)
 
-# --- 2. SAYFA AYARLARI VE GİZLİ ARAYÜZ (GITHUB / TOOLBAR GİZLEME) ---
+# --- 2. SAYFA AYARLARI VE GİZLİ ARAYÜZ ---
 st.set_page_config(
     page_title=YAPAY_ZEKA_ADI,
     page_icon="🧚‍♀️",
@@ -27,10 +27,15 @@ st.set_page_config(
 
 st.markdown("""
     <style>
-    #MainMenu {visibility: hidden;}
+    .block-container {
+        padding-top: 1.5rem !important;
+        padding-bottom: 1rem !important;
+        padding-left: 1rem !important;
+        padding-right: 1rem !important;
+    }
+    #MainMenu, footer, header {visibility: hidden !important;}
     header [data-testid="stToolbar"] {display: none !important;}
     .stAppDeployButton {display: none !important;}
-    footer {visibility: hidden !important;}
     [data-testid="stStatusWidget"] {display: none !important;}
     </style>
 """, unsafe_allow_html=True)
@@ -77,10 +82,12 @@ if "silme_onayi" not in st.session_state:
     st.session_state.silme_onayi = None
 if "neden_aciklamasi" not in st.session_state:
     st.session_state.neden_aciklamasi = {}
+if "son_ses_id" not in st.session_state:
+    st.session_state.son_ses_id = None
 
 hafiza_verisi = hafiza_yukle()
 
-# --- 5. SOL MENÜ (HAFIZA, HATA ARŞİVİ, DERS NOTLARI) ---
+# --- 5. SOL MENÜ ---
 with st.sidebar:
     sadece_dinle = st.toggle("🤫 Sadece Dinle (Sessizlik Modu)", value=False)
 
@@ -106,7 +113,6 @@ with st.sidebar:
     st.divider()
     st.caption(f"📊 Toplam Mesaj: {len(hafiza_verisi['sohbet_gecmisi'])} | 🎯 Anlatım: Aşama {st.session_state.anlatim_sayaci + 1}/4")
 
-    # --- HATA ARŞİVİ ---
     st.header("⚠️ Hata Arşivi")
     if hafiza_verisi["takildigi_konular"]:
         for i, konu in enumerate(hafiza_verisi["takildigi_konular"]):
@@ -128,7 +134,6 @@ with st.sidebar:
     else:
         st.caption("Henüz kaydedilmiş bir hata yok.")
 
-    # --- HAFIZA PANELİ ---
     st.header("🧠 Hafıza Paneli")
     for i, not_item in enumerate(hafiza_verisi["profil"]):
         col1, col2 = st.columns([0.85, 0.15])
@@ -152,6 +157,7 @@ with st.sidebar:
         hafiza_verisi["sohbet_gecmisi"] = []
         st.session_state.anlatim_sayaci = 0
         st.session_state.neden_aciklamasi = {}
+        st.session_state.son_ses_id = None
         hafiza_kaydet(hafiza_verisi)
         st.rerun()
 
@@ -187,14 +193,35 @@ for idx, mesaj in enumerate(hafiza_verisi["sohbet_gecmisi"]):
             if idx in st.session_state.neden_aciklamasi:
                 st.info(f"**🧠 Pixie'nin Düşünce Arka Planı:**\n\n{st.session_state.neden_aciklamasi[idx]}")
 
-# --- 7. MESAJ GİRİŞİ VE AKIŞKAN YANIT ---
-if kullanici_mesaji := st.chat_input(f"{YAPAY_ZEKA_ADI}'ye yaz..."):
+# --- 7. SESLİ MESAJ VE YAZILI MESAJ GİRİŞİ ---
+ses_kaydi = st.audio_input("🎙️ Sesli mesaj gönder")
+yazili_mesaj = st.chat_input(f"{YAPAY_ZEKA_ADI}'ye yaz...")
+
+yeni_girdi_var = False
+ses_baytlari = None
+kullanici_mesaji = ""
+
+if yazili_mesaj:
+    kullanici_mesaji = yazili_mesaj
+    yeni_girdi_var = True
+elif ses_kaydi is not None:
+    mevcut_ses_id = f"{ses_kaydi.name}_{ses_kaydi.size}"
+    if mevcut_ses_id != st.session_state.son_ses_id:
+        st.session_state.son_ses_id = mevcut_ses_id
+        ses_baytlari = ses_kaydi.getvalue()
+        kullanici_mesaji = "🎙️ *[Sesli mesaj gönderildi]*"
+        yeni_girdi_var = True
+
+if yeni_girdi_var:
     simdi = datetime.now().strftime("%d.%m.%Y %H:%M")
 
     hafiza_verisi["sohbet_gecmisi"].append({"rol": "user", "icerik": kullanici_mesaji, "zaman": simdi})
     with st.chat_message("user"):
         st.caption(simdi)
-        st.markdown(kullanici_mesaji)
+        if ses_baytlari:
+            st.audio(ses_baytlari, format="audio/wav")
+        else:
+            st.markdown(kullanici_mesaji)
 
     if sadece_dinle:
         hafiza_kaydet(hafiza_verisi)
@@ -217,6 +244,7 @@ if kullanici_mesaji := st.chat_input(f"{YAPAY_ZEKA_ADI}'ye yaz..."):
        - FİKİR / KOD / YORUM: Boş övgü ve robotik kalıp YASAK ("Harikasın!", "Size nasıl yardımcı olabilirim?" deme). Hata varsa sert ama adil düzelt ve daha basit yolunu göster.
        - KISA / ACELE MESAJ: Sadece net cevap ver, uzatma, sonda soru sorma.
        - SOHBET / YORULMA (Ayna Modu): Ritmini tut, kelimelerine ({hafiza_verisi['ayna_kelimeleri']}) abartmadan uyum sağla. 'Ders bitti / tamam bitti' derse kutla ve ödül olarak şarkı/şaka sürprizi yap.
+       - SESLİ MESAJ GELDİYSE: Kullanıcının ses kaydını dikkatle dinle ve doğrudan söylediklerine doğal şekilde cevap ver.
 
     2. EVRENSEL KURALLAR:
        - SINIR TANIMA: Bilmediğin/emin olmadığın şeyi uydurma, açıkça söyle.
@@ -238,8 +266,17 @@ if kullanici_mesaji := st.chat_input(f"{YAPAY_ZEKA_ADI}'ye yaz..."):
                 role="user" if m["rol"] == "user" else "model",
                 parts=[types.Part.from_text(text=m["icerik"])]
             )
-            for m in hafiza_verisi["sohbet_gecmisi"][-60:]
+            for m in hafiza_verisi["sohbet_gecmisi"][-60:-1]
         ]
+
+        son_parcalar = []
+        if ses_baytlari:
+            son_parcalar.append(types.Part.from_bytes(data=ses_baytlari, mime_type="audio/wav"))
+            son_parcalar.append(types.Part.from_text(text="Bu ses kaydını dinle ve bana cevap ver."))
+        else:
+            son_parcalar.append(types.Part.from_text(text=kullanici_mesaji))
+
+        son_gecmis.append(types.Content(role="user", parts=son_parcalar))
 
         yer_tutucu = st.empty()
         tam_cevap = ""
