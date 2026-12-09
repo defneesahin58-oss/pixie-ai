@@ -13,6 +13,7 @@ import edge_tts
 YAPAY_ZEKA_ADI = "Pixie"
 HAFIZA_DOSYASI = "pixie_hafiza.json"
 SES_MODELI = "tr-TR-EmelNeural"
+MODELLER = ["gemini-3.5-flash-lite", "gemini-2.5-flash"]
 
 try:
     API_KEY = st.secrets["GEMINI_API_KEY"]
@@ -231,11 +232,19 @@ for idx, mesaj in enumerate(hafiza_verisi["sohbet_gecmisi"]):
                     Hata arşivi: {hafiza_verisi['takildigi_konular']}
                     2-3 kısa maddede açıkla: Bu cevabı verirken hangi mantığı kurdun ve hangi profil/hata bilgisini dikkate aldın?
                     """
-                    aciklama = client.models.generate_content(
-                        model="gemini-3.5-flash-lite",
-                        contents=aciklama_istemi
-                    )
-                    st.session_state.neden_aciklamasi[idx] = aciklama.text
+                    aciklama_metni = "Şu an düşünce arka planı alınamadı, birazdan tekrar dene."
+                    for model_adi in MODELLER:
+                        try:
+                            aciklama = client.models.generate_content(
+                                model=model_adi,
+                                contents=aciklama_istemi
+                            )
+                            if aciklama.text:
+                                aciklama_metni = aciklama.text
+                                break
+                        except Exception:
+                            continue
+                    st.session_state.neden_aciklamasi[idx] = aciklama_metni
 
             if idx in st.session_state.ses_onbellegi and st.session_state.ses_onbellegi[idx]:
                 otomatik_cal = (st.session_state.otomatik_ses_index == idx)
@@ -248,7 +257,6 @@ for idx, mesaj in enumerate(hafiza_verisi["sohbet_gecmisi"]):
 
 # --- 8. GARANTİLİ MESAJ ÇUBUĞU (YEDEKLEMELİ) ---
 girdi = None
-yedek_ses = None
 
 try:
     girdi = st.chat_input(
@@ -382,17 +390,28 @@ if girdi:
 
         yer_tutucu = st.empty()
         tam_cevap = ""
-        for parca in client.models.generate_content_stream(
-            model="gemini-3.5-flash-lite",
-            contents=son_gecmis,
-            config=types.GenerateContentConfig(
-                system_instruction=SISTEM_TALIMATI
-            )
-        ):
-            if parca.text:
-                tam_cevap += parca.text
-                temiz_gorunum = tam_cevap.split("[[NOT:")[0].split("[[HATA:")[0].strip()
-                yer_tutucu.markdown(temiz_gorunum + "▌")
+
+        for model_adi in MODELLER:
+            try:
+                tam_cevap = ""
+                for parca in client.models.generate_content_stream(
+                    model=model_adi,
+                    contents=son_gecmis,
+                    config=types.GenerateContentConfig(
+                        system_instruction=SISTEM_TALIMATI
+                    )
+                ):
+                    if parca.text:
+                        tam_cevap += parca.text
+                        temiz_gorunum = tam_cevap.split("[[NOT:")[0].split("[[HATA:")[0].strip()
+                        yer_tutucu.markdown(temiz_gorunum + "▌")
+                if tam_cevap.strip():
+                    break
+            except Exception:
+                continue
+
+        if not tam_cevap.strip():
+            tam_cevap = "Şu an sunucuda anlık bir yoğunluk var Defne, mesajını tekrar gönderir misin? 🌸"
 
         satirlar = tam_cevap.splitlines()
         temiz_satirlar = []
