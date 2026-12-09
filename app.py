@@ -46,7 +46,6 @@ st.markdown("""
 
 # --- 3. METNİ SESE ÇEVİRME (TTS) YARDIMCISI ---
 def metni_temizle_ses_icin(metin):
-    # Markdown yıldızlarını, kod bloklarını ve bağlantıları okunabilir hale getirir
     temiz = re.sub(r"```.*?```", " kod bloğu ", metin, flags=re.DOTALL)
     temiz = re.sub(r"[*#_`~>|]", "", temiz)
     temiz = re.sub(r"http\S+", "bağlantı", temiz)
@@ -71,6 +70,10 @@ def metni_sese_cevir(metin):
         dongu.close()
 
 # --- 4. KALICI HAFIZA VE KULLANICI PROFİLİ ---
+def hafiza_kaydet(veri):
+    with open(HAFIZA_DOSYASI, "w", encoding="utf-8") as f:
+        json.dump(veri, f, ensure_ascii=False, indent=2)
+
 def hafiza_yukle():
     varsayilan = {
         "profil": [
@@ -84,17 +87,18 @@ def hafiza_yukle():
         "sohbet_gecmisi": []
     }
     if os.path.exists(HAFIZA_DOSYASI):
-        with open(HAFIZA_DOSYASI, "r", encoding="utf-8") as f:
-            veri = json.load(f)
-            for anahtar, deger in varsayilan.items():
-                if anahtar not in veri:
-                    veri[anahtar] = deger
-            return veri
+        try:
+            with open(HAFIZA_DOSYASI, "r", encoding="utf-8") as f:
+                veri = json.load(f)
+                if isinstance(veri, dict):
+                    for anahtar, deger in varsayilan.items():
+                        if anahtar not in veri:
+                            veri[anahtar] = deger
+                    return veri
+        except (json.JSONDecodeError, ValueError):
+            pass
+    hafiza_kaydet(varsayilan)
     return varsayilan
-
-def hafiza_kaydet(veri):
-    with open(HAFIZA_DOSYASI, "w", encoding="utf-8") as f:
-        json.dump(veri, f, ensure_ascii=False, indent=2)
 
 # --- 5. KADEMELİ ANLATIM MOTORU ---
 ANLAMAMA_TETIKLEYICILERI = ["anlamadım", "ne?", "bilmiyorum", "kafam karıştı", "oturmadı", "tekrar", "nasıl yani"]
@@ -227,174 +231,4 @@ for idx, mesaj in enumerate(hafiza_verisi["sohbet_gecmisi"]):
                     Hata arşivi: {hafiza_verisi['takildigi_konular']}
                     2-3 kısa maddede açıkla: Bu cevabı verirken hangi mantığı kurdun ve hangi profil/hata bilgisini dikkate aldın?
                     """
-                    aciklama = client.models.generate_content(
-                        model="gemini-3.5-flash-lite",
-                        contents=aciklama_istemi
-                    )
-                    st.session_state.neden_aciklamasi[idx] = aciklama.text
-
-            if idx in st.session_state.ses_onbellegi and st.session_state.ses_onbellegi[idx]:
-                otomatik_cal = (st.session_state.otomatik_ses_index == idx)
-                st.audio(st.session_state.ses_onbellegi[idx], format="audio/mp3", autoplay=otomatik_cal)
-                if otomatik_cal:
-                    st.session_state.otomatik_ses_index = None
-
-            if idx in st.session_state.neden_aciklamasi:
-                st.info(f"**🧠 Pixie'nin Düşünce Arka Planı:**\n\n{st.session_state.neden_aciklamasi[idx]}")
-
-# --- 8. TEK SATIRDA EKLENTİ (+), YAZI VE MİKROFON GİRİŞİ ---
-girdi = st.chat_input(
-    f"{YAPAY_ZEKA_ADI}'ye yaz, dosya ekle veya konuş...",
-    accept_file="multiple",
-    accept_audio=True
-)
-
-if girdi:
-    simdi = datetime.now().strftime("%d.%m.%Y %H:%M")
-    metin = girdi.text or ""
-    eklenen_dosyalar = girdi.files or []
-    ses_kaydi = girdi.audio
-
-    gorunen_etiketler = []
-    if ses_kaydi:
-        gorunen_etiketler.append("🎙️ *[Sesli mesaj]*")
-    for dosya in eklenen_dosyalar:
-        gorunen_etiketler.append(f"📎 *{dosya.name}*")
-
-    kayit_metni = " ".join(gorunen_etiketler)
-    if metin:
-        kayit_metni = f"{kayit_metni}\n\n{metin}".strip()
-
-    hafiza_verisi["sohbet_gecmisi"].append({"rol": "user", "icerik": kayit_metni, "zaman": simdi})
-
-    with st.chat_message("user"):
-        st.caption(simdi)
-        if ses_kaydi:
-            st.audio(ses_kaydi.getvalue(), format=ses_kaydi.type or "audio/wav")
-        for dosya in eklenen_dosyalar:
-            if dosya.type and dosya.type.startswith("image/"):
-                st.image(dosya.getvalue(), caption=dosya.name, width=280)
-            elif dosya.type and dosya.type.startswith("audio/"):
-                st.audio(dosya.getvalue(), format=dosya.type)
-            else:
-                st.caption(f"📎 {dosya.name}")
-        if metin:
-            st.markdown(metin)
-
-    if sadece_dinle:
-        hafiza_kaydet(hafiza_verisi)
-        st.toast("🤫 Kaydedildi. Yanındayım, cevap vermedim.")
-        st.rerun()
-
-    mesaj_kucuk = metin.lower()
-    if any(k in mesaj_kucuk for k in ANLAMAMA_TETIKLEYICILERI):
-        st.session_state.anlatim_sayaci = min(st.session_state.anlatim_sayaci + 1, 3)
-    else:
-        st.session_state.anlatim_sayaci = 0
-
-    aktif_strateji = STRATEJI_HARITASI[st.session_state.anlatim_sayaci]
-
-    SISTEM_TALIMATI = f"""
-    Senin adın {YAPAY_ZEKA_ADI}. Defne'ye özel tasarlanmış kişisel asistansın. Tarih/saat: {simdi}.
-
-    1. HİTAP VE TON (ÇOK ÖNEMLİ):
-       - Sürekli aynı hitabı tekrarlama; 'kuzu' kelimesini neredeyse hiç kullanma (en fazla 10 mesajda 1 kez).
-       - Bunun yerine 'Defne', 'canım', 'tatlım', 'balım' gibi çeşitli ve doğal hitaplar kullan veya çoğu cümlede hitap kullanmadan doğrudan konuya gir.
-
-    2. BAĞLAMI KENDİN ANLA:
-       - DERS / TEKNİK SORU: Ciddi öğretmen ol, sürpriz/şaka YASAK. Strateji: {aktif_strateji}. Sonda 1 kopyasız kontrol sorusu sor (metinde cevabını doğrudan verdiğin kelimeyi soru olarak sorma).
-       - FİKİR / KOD / YORUM: Boş övgü ve robotik kalıp YASAK ("Harikasın!", "Size nasıl yardımcı olabilirim?" deme). Hata varsa sert ama adil düzelt ve daha basit yolunu göster.
-       - KISA / ACELE MESAJ: Sadece net cevap ver, uzatma, sonda soru sorma.
-       - SOHBET / YORULMA (Ayna Modu): Ritmini tut, kelimelerine ({hafiza_verisi['ayna_kelimeleri']}) abartmadan uyum sağla. 'Ders bitti / tamam bitti' derse kutla ve ödül olarak şarkı/şaka sürprizi yap.
-       - SES, FOTOĞRAF VEYA BELGE GELDİYSE: Gönderilen görseli, ses kaydını veya belgeyi doğrudan inceleyip içeriğine göre cevap ver.
-
-    3. EVRENSEL KURALLAR:
-       - SINIR TANIMA: Bilmediğin/emin olmadığın şeyi uydurma, açıkça söyle.
-       - KISA ÖZET: 'Özetle / günü kapat' derse 3 maddelik özet çıkar.
-       - HAFIZA: Profil={hafiza_verisi['profil']} | Hatalar={hafiza_verisi['takildigi_konular']}. Geçmiş hatayla ilgiliyse hatırlat.
-
-    4. GİZLİ HAFIZA ETİKETİ:
-       - Eğer bu mesajda Defne hakkında kalıcı olarak kaydedilmesi gereken YENİ bir kişisel bilgi varsa cevabının en son satırına `[[NOT: yeni bilgi]]` ekle.
-       - Eğer Defne bir konuyu anlamadıysa veya hata yaptıysa en son satıra `[[HATA: konu adı]]` ekle.
-       - Yoksa hiçbir etiket ekleme.
-    """
-
-    if ders_metni.strip():
-        SISTEM_TALIMATI += f"\nSABİT YÜKLÜ DERS NOTLARI:\n{ders_metni[:20000]}"
-
-    with st.chat_message("assistant"):
-        son_gecmis = [
-            types.Content(
-                role="user" if m["rol"] == "user" else "model",
-                parts=[types.Part.from_text(text=m["icerik"])]
-            )
-            for m in hafiza_verisi["sohbet_gecmisi"][-60:-1]
-        ]
-
-        son_parcalar = []
-        if ses_kaydi:
-            son_parcalar.append(types.Part.from_bytes(
-                data=ses_kaydi.getvalue(),
-                mime_type=ses_kaydi.type or "audio/wav"
-            ))
-
-        for dosya in eklenen_dosyalar:
-            dosya_turu = dosya.type or ""
-            if dosya_turu.startswith(("image/", "audio/")) or dosya_turu == "application/pdf":
-                son_parcalar.append(types.Part.from_bytes(
-                    data=dosya.getvalue(),
-                    mime_type=dosya_turu
-                ))
-            else:
-                icerik_metni = dosya.getvalue().decode("utf-8", errors="ignore")
-                son_parcalar.append(types.Part.from_text(
-                    text=f"[{dosya.name} içeriği]:\n{icerik_metni[:15000]}"
-                ))
-
-        if metin:
-            son_parcalar.append(types.Part.from_text(text=metin))
-        elif not son_parcalar:
-            son_parcalar.append(types.Part.from_text(text="Gönderdiğim içeriği incele."))
-
-        son_gecmis.append(types.Content(role="user", parts=son_parcalar))
-
-        yer_tutucu = st.empty()
-        tam_cevap = ""
-        for parca in client.models.generate_content_stream(
-            model="gemini-3.5-flash-lite",
-            contents=son_gecmis,
-            config=types.GenerateContentConfig(
-                system_instruction=SISTEM_TALIMATI
-            )
-        ):
-            if parca.text:
-                tam_cevap += parca.text
-                temiz_gorunum = tam_cevap.split("[[NOT:")[0].split("[[HATA:")[0].strip()
-                yer_tutucu.markdown(temiz_gorunum + "▌")
-
-        satirlar = tam_cevap.splitlines()
-        temiz_satirlar = []
-        for satir in satirlar:
-            if "[[NOT:" in satir:
-                yeni_not = satir.split("[[NOT:")[1].split("]]")[0].strip()
-                if yeni_not and yeni_not not in hafiza_verisi["profil"]:
-                    hafiza_verisi["profil"].append(yeni_not)
-            elif "[[HATA:" in satir:
-                yeni_hata = satir.split("[[HATA:")[1].split("]]")[0].strip()
-                if yeni_hata and yeni_hata not in hafiza_verisi["takildigi_konular"]:
-                    hafiza_verisi["takildigi_konular"].append(yeni_hata)
-            else:
-                temiz_satirlar.append(satir)
-
-        son_metin = "\n".join(temiz_satirlar).strip()
-        yer_tutucu.markdown(son_metin)
-
-        hafiza_verisi["sohbet_gecmisi"].append({"rol": "assistant", "icerik": son_metin, "zaman": simdi})
-        hafiza_kaydet(hafiza_verisi)
-
-        if otomatik_seslendir:
-            yeni_idx = len(hafiza_verisi["sohbet_gecmisi"]) - 1
-            st.session_state.ses_onbellegi[yeni_idx] = metni_sese_cevir(son_metin)
-            st.session_state.otomatik_ses_index = yeni_idx
-
-        st.rerun()
+                    aciklama = client
