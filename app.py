@@ -1,0 +1,1593 @@
+import os
+import re
+import json
+import uuid
+import random
+import asyncio
+from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
+import streamlit as st
+import streamlit.components.v1 as components
+from google import genai
+from google.genai import types
+from pypdf import PdfReader
+import edge_tts
+
+# --- 1. PIXIE'NİN KİMLİĞİ, SAAT DİLİMİ VE API ---
+YAPAY_ZEKA_ADI = "Pixie"
+HAFIZA_DOSYASI = "pixie_hafiza.json"
+SES_MODELI = "tr-TR-EmelNeural"
+
+def tr_simdi():
+    try:
+        return datetime.now(ZoneInfo("Europe/Istanbul"))
+    except Exception:
+        return datetime.now(timezone(timedelta(hours=3)))
+
+def tr_selamla():
+    saat = tr_simdi().hour
+    if 5 <= saat < 12:
+        return "Günaydın"
+    elif 12 <= saat < 17:
+        return "İyi günler"
+    elif 17 <= saat < 22:
+        return "İyi akşamlar"
+    else:
+        return "İyi geceler"
+
+try:
+    HAM_KEY = st.secrets["GEMINI_API_KEY"]
+except Exception:
+    HAM_KEY = os.getenv("GEMINI_API_KEY", "")
+
+# Tüm görünmeyen boşluk, tırnak ve satır sonu karakterlerini temizle
+API_KEY = re.sub(r'[\s"\']+', '', str(HAM_KEY))
+
+client = genai.Client(api_key=API_KEY, http_options={"api_version": "v1beta"})
+
+@st.cache_data(ttl=600)
+def aktif_modelleri_getir_v2(_api_key):
+    tercih_sirasi = [
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-3-flash-preview",
+        "gemini-3.1-flash-lite-preview",
+        "gemini-2.5-pro",
+        "gemini-flash-latest"
+    ]
+    bulunanlar = []
+    try:
+        for m in client.models.list():
+            ad = getattr(m, "name", "").replace("models/", "")
+            yasakli = ("tts", "image", "audio", "embedding", "imagen", "veo", "aqa", "bison", "gecko")
+            if "gemini" in ad and not any(y in ad for y in yasakli):
+                bulunanlar.append(ad)
+    except Exception:
+        pass
+
+    if bulunanlar:
+        sirali = [m for m in tercih_sirasi if m in bulunanlar]
+        digerleri = [m for m in bulunanlar if m not in sirali and "flash" in m]
+        sonuc = sirali + digerleri
+        if sonuc:
+            return sonuc
+    return tercih_sirasi
+
+MODELLER = aktif_modelleri_getir_v2(API_KEY)
+
+# --- 2. SAYFA AYARLARI VE PEMBE-YEŞİL-SİYAH ESTETİK TEMA ---
+st.set_page_config(
+    page_title=YAPAY_ZEKA_ADI,
+    page_icon="🧚‍♀️",
+    layout="wide",
+    initial_sidebar_state="collapsed"
+)
+
+st.markdown("""
+    <style>
+    @import url('https://fonts.googleapis.com/css2?family=Quicksand:wght@400;500;600;700&display=swap');
+
+    html, body, [class*="css"] {
+        font-family: 'Quicksand', sans-serif !important;
+    }
+
+    .block-container {
+        padding-top: 4.2rem !important;
+        padding-bottom: 1.2rem !important;
+        padding-left: 1rem !important;
+        padding-right: 1rem !important;
+        max-width: 900px !important;
+    }
+
+    #MainMenu, footer {visibility: hidden !important;}
+    [data-testid="stToolbar"] {visibility: hidden !important;}
+    .stAppDeployButton {display: none !important;}
+    [data-testid="stStatusWidget"] {display: none !important;}
+    [data-testid="collapsedControl"] {
+        visibility: visible !important;
+        color: #ff9ec2 !important;
+    }
+    [data-testid="stSidebarCollapsedControl"] {
+        visibility: visible !important;
+        display: flex !important;
+        top: 0.75rem !important;
+        left: 0.75rem !important;
+        z-index: 999999 !important;
+    }
+
+    .pixie-header {
+        background: linear-gradient(135deg, #1b171d 0%, #2b1d28 60%, #192922 100%);
+        border: 1.5px solid #f48fb1;
+        border-radius: 20px;
+        padding: 16px 22px;
+        margin-bottom: 12px;
+        box-shadow: 0 6px 20px rgba(244, 143, 177, 0.16);
+    }
+    .pixie-title {
+        color: #ff9ec2;
+        font-size: 1.55rem;
+        font-weight: 700;
+        margin: 0;
+        letter-spacing: 0.4px;
+    }
+    .pixie-subtitle {
+        color: #a8e6cf;
+        font-size: 0.90rem;
+        margin-top: 4px;
+        margin-bottom: 0;
+    }
+
+    .welcome-card {
+        background: linear-gradient(145deg, rgba(255, 182, 209, 0.12), rgba(168, 230, 207, 0.10));
+        border: 1px dashed #f48fb1;
+        border-radius: 18px;
+        padding: 20px;
+        text-align: center;
+        margin: 12px 0 18px 0;
+    }
+    .welcome-card h3 {
+        color: #ff9ec2;
+        margin-bottom: 6px;
+    }
+    .welcome-card p {
+        font-size: 0.95rem;
+        opacity: 0.9;
+        margin: 0;
+    }
+
+    [data-testid="stChatMessage"] {
+        border-radius: 18px !important;
+        padding: 12px 16px !important;
+        margin-bottom: 10px !important;
+        border: 1px solid rgba(244, 143, 177, 0.25) !important;
+        background-color: rgba(28, 25, 31, 0.55) !important;
+    }
+
+    .stButton > button {
+        border-radius: 14px !important;
+        border: 1px solid #f48fb1 !important;
+        background: linear-gradient(135deg, rgba(244, 143, 177, 0.16), rgba(129, 199, 132, 0.14)) !important;
+        color: inherit !important;
+        font-weight: 600 !important;
+        transition: all 0.2s ease !important;
+    }
+    .stButton > button:hover {
+        border-color: #81c784 !important;
+        transform: translateY(-1px);
+        box-shadow: 0 4px 12px rgba(244, 143, 177, 0.25) !important;
+    }
+
+    [data-testid="stChatInput"] {
+        border-radius: 18px !important;
+        border: 1.5px solid #f48fb1 !important;
+    }
+    </style>
+""", unsafe_allow_html=True)
+
+# --- 3. METNİ SESE ÇEVİRME (TTS) YARDIMCISI ---
+def metni_temizle_ses_icin(metin):
+    temiz = re.sub(r"```.*?```", " kod bloğu ", metin, flags=re.DOTALL)
+    temiz = re.sub(r"\[\[CEVAP:.*?\]\]", "", temiz, flags=re.DOTALL)
+    temiz = re.sub(r"[*#_`~>|]", "", temiz)
+    temiz = re.sub(r"http\S+", "bağlantı", temiz)
+    return temiz.strip()
+
+async def _tts_uret_async(metin):
+    iletisim = edge_tts.Communicate(metin, SES_MODELI)
+    ses_verisi = b""
+    async for parca in iletisim.stream():
+        if parca["type"] == "audio":
+            ses_verisi += parca["data"]
+    return ses_verisi
+
+def metni_sese_cevir(metin):
+    temiz_metin = metni_temizle_ses_icin(metin)
+    if not temiz_metin:
+        return None
+    dongu = asyncio.new_event_loop()
+    try:
+        return dongu.run_until_complete(_tts_uret_async(temiz_metin))
+    finally:
+        dongu.close()
+
+# --- 4. ORTAK ARAŞTIRMA & HAFIZA ÇIKARIM MOTORU ---
+def guvenilir_arastir(sorgu, profil_listesi):
+    arastirma_istemi = f"""
+    Kullanıcının araştırma isteği / konusu: "{sorgu}"
+    Kullanıcı profili ve ilgi alanları: {profil_listesi}
+
+    GÖREVİN (GÜVENİLİR ARAŞTIRMA MOTORU):
+    1. Canlı web araması (Google Search) yap ve birden fazla güvenilir kaynağı tara.
+    2. Kaynakları süz: Resmi kurumlar (.gov, .edu, .org), üniversiteler, bilimsel yayınlar ve büyük/saygın haber ajanslarını önceliklendir; dedikodu veya doğrulanmamış blogları ele.
+    3. Kaynakları karşılaştırıp ortak ve doğru noktayı bul.
+    4. Cevabı kesin mutlak gerçek gibi değil, "Şu kaynaklara göre...", "Yapılan araştırmalar şunu gösteriyor..." gibi temkinli ve güvenilir bir dille özetle.
+    5. Cevabın sonunda mutlaka "📚 Kaynaklar:" başlığı altında bilgiyi aldığın kaynakların adını ve bağlantısını göster.
+    """
+    for model_adi in MODELLER:
+        try:
+            yanit = client.models.generate_content(
+                model=model_adi,
+                contents=arastirma_istemi,
+                config=types.GenerateContentConfig(
+                    tools=[types.Tool(google_search=types.GoogleSearch())]
+                )
+            )
+            if yanit.text:
+                sonuc = yanit.text.strip()
+                kaynak_linkleri = []
+                try:
+                    if yanit.candidates and yanit.candidates[0].grounding_metadata:
+                        chunks = yanit.candidates[0].grounding_metadata.grounding_chunks or []
+                        for ch in chunks[:5]:
+                            if getattr(ch, "web", None) and ch.web.uri:
+                                baslik = ch.web.title or ch.web.uri
+                                link = f"- [{baslik}]({ch.web.uri})"
+                                if link not in kaynak_linkleri:
+                                    kaynak_linkleri.append(link)
+                except Exception:
+                    pass
+                if kaynak_linkleri and "http" not in sonuc:
+                    sonuc += "\n\n**🔗 Doğrulanmış Kaynak Bağlantıları:**\n" + "\n".join(kaynak_linkleri)
+                return sonuc
+        except Exception:
+            continue
+    return None
+
+def live_hafiza_cikar(kayitlar, mevcut_profil):
+    konusma_metni = "\n".join(
+        f"{'Defne' if k.get('rol') == 'user' else 'Pixie'}: {k.get('icerik', '')}"
+        for k in kayitlar
+    )
+    if not konusma_metni.strip():
+        return []
+    istek = f"""
+    Aşağıdaki canlı sesli görüşme dökümünü incele.
+    Mevcut kayıtlı profil bilgileri: {mevcut_profil}
+
+    Görev:
+    - Defne bu konuşmada "şunu unutma", "bunu kaydet", "aklında tut" dediyse VEYA kendisiyle ilgili kalıcı yeni bir bilgi/tercih/plan paylaştıysa bunları kısa, net cümleler halinde JSON listesi olarak çıkar.
+    - Zaten mevcut profilde olan bilgileri tekrar yazma.
+    - Yeni bilgi yoksa sadece [] döndür. Başka hiçbir açıklama yazma.
+
+    Görüşme Dökümü:
+    {konusma_metni[:6000]}
+    """
+    for model_adi in MODELLER:
+        try:
+            yanit = client.models.generate_content(model=model_adi, contents=istek)
+            if yanit.text:
+                ham = yanit.text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+                liste = json.loads(ham)
+                if isinstance(liste, list):
+                    return [str(x).strip() for x in liste if str(x).strip()]
+        except Exception:
+            continue
+    return []
+
+# --- 5. GERÇEK ZAMANLI GEMINI LIVE BİLEŞENİ (MOBİL URL KORUMALI) ---
+def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", ders_metni=""):
+    simdi_str = tr_simdi().strftime("%d.%m.%Y %H:%M")
+    selam = tr_selamla()
+    sistem_ozeti = (
+        f"Senin adın {YAPAY_ZEKA_ADI}. Defne'nin kişisel sesli asistanısın. "
+        f"Şu an Türkiye saati: {simdi_str} (Selamlama: {selam}). "
+        f"Defne'nin ilgi alanları ve profili: {', '.join(profil_listesi)}. "
+        f"Son konuşulan konu (kaldığımız yer): {son_konu if son_konu else 'Henüz yok'}. "
+        f"Takıldığı konular: {', '.join(hata_listesi) if hata_listesi else 'Yok'}. "
+        "GÖREVLERİN:\n"
+        "1. GÖRÜŞME BAŞLADIĞINDA: Saate uygun selam ver ve eğer 'son konuşulan konu' varsa 'Kaldığımız yerden devam edelim mi, geçen şunu konuşuyorduk ne oldu?' diye doğalca hatırlat.\n"
+        "2. ARAYA GİRME (BARGE-IN): Defne sen konuşurken araya girerse eski cümleni hemen bırak, eski söylediklerini unut ve SADECE Defne'nin en son söylediği cümleye cevap ver!\n"
+        "3. UNUTMA / KAYDET KOMUTU: Defne 'şunu unutma / kaydet / aklında tut' dediğinde 'Tamam Defne, bunu hafızama kaydettim!' diye onayla.\n"
+        "4. CANLI ARAŞTIRMA ('ARAŞTIR' KOMUTU): Defne 'araştır' dediğinde veya güncel/bilimsel bir bilgi sorduğunda Google Search aracını kullan, güvenilir kaynakları süz, 'Şu kaynaklara göre...' diyerek anlat ve kaynağının adını mutlaka söyle.\n"
+        "5. SOHBET CANLANDIRICI: Konuşma tıkandığında 'görüşürüz, iyi geceler' deyip kapatma! Defne'nin ilgi alanlarına uygun ilginç bir genel kültür bilgisini güvenilir kaynaktan araştırıp paylaş.\n"
+        "6. ÜSLUP: Çok doğal, sıcak, samimi ve Türkçe konuş. Uzun maddeler okuma; kısa, akıcı cümlelerle konuş. 'Kuzu' kelimesini neredeyse hiç kullanma."
+    )
+    if ders_metni.strip():
+        sistem_ozeti += f"\nAktif ders notları özeti:\n{ders_metni[:4000]}"
+
+    temiz_key = re.sub(r'[\s"\']+', '', str(api_key))
+    safe_api_key = json.dumps(temiz_key)
+    safe_sys_prompt = json.dumps(sistem_ozeti)
+
+    live_html = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+    <meta charset="utf-8">
+    <style>
+      * {{ box-sizing: border-box; }}
+      body {{
+        margin: 0;
+        padding: 4px;
+        font-family: 'Quicksand', -apple-system, BlinkMacSystemFont, sans-serif;
+        background: transparent;
+        color: #f8e8f0;
+        overflow: hidden;
+      }}
+      .live-box {{
+        background: linear-gradient(145deg, #1b171d 0%, #2a1a26 55%, #16261f 100%);
+        border: 1.5px solid #f48fb1;
+        border-radius: 22px;
+        padding: 14px 16px;
+        text-align: center;
+        box-shadow: 0 8px 25px rgba(244, 143, 177, 0.22);
+      }}
+      .controls {{
+        display: flex;
+        gap: 8px;
+        justify-content: center;
+        flex-wrap: wrap;
+        align-items: center;
+        margin: 8px 0 10px 0;
+      }}
+      .orb-wrap {{
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        margin: 6px 0 8px 0;
+      }}
+      .orb {{
+        width: 64px;
+        height: 64px;
+        border-radius: 50%;
+        background: radial-gradient(circle at 30% 30%, #ff9ec2, #81c784);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 28px;
+        box-shadow: 0 0 18px rgba(255, 158, 194, 0.45);
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+      }}
+      .orb.listening {{
+        animation: pulsePink 1.4s infinite;
+      }}
+      .orb.speaking {{
+        animation: pulseGreen 0.9s infinite;
+      }}
+      @keyframes pulsePink {{
+        0% {{ transform: scale(1); box-shadow: 0 0 15px rgba(255, 158, 194, 0.5); }}
+        50% {{ transform: scale(1.09); box-shadow: 0 0 32px rgba(255, 158, 194, 0.9); }}
+        100% {{ transform: scale(1); box-shadow: 0 0 15px rgba(255, 158, 194, 0.5); }}
+      }}
+      @keyframes pulseGreen {{
+        0% {{ transform: scale(1); box-shadow: 0 0 15px rgba(129, 199, 132, 0.6); }}
+        50% {{ transform: scale(1.13); box-shadow: 0 0 35px rgba(129, 199, 132, 0.95); }}
+        100% {{ transform: scale(1); box-shadow: 0 0 15px rgba(129, 199, 132, 0.6); }}
+      }}
+      .status-text {{
+        font-size: 0.90rem;
+        font-weight: 600;
+        color: #a8e6cf;
+        margin-bottom: 8px;
+      }}
+      .transcript-box {{
+        background: rgba(15, 13, 18, 0.65);
+        border: 1px solid rgba(244, 143, 177, 0.25);
+        border-radius: 14px;
+        padding: 10px 12px;
+        height: 110px;
+        max-height: 110px;
+        overflow-y: auto;
+        font-size: 0.86rem;
+        color: #ffd6e7;
+        text-align: left;
+        line-height: 1.45;
+      }}
+      .t-user {{ color: #a8e6cf; margin-bottom: 4px; }}
+      .t-ai {{ color: #ffb6d1; margin-bottom: 6px; }}
+      select, button {{
+        border-radius: 12px;
+        padding: 8px 13px;
+        font-size: 0.88rem;
+        font-weight: 600;
+        cursor: pointer;
+        border: 1px solid #f48fb1;
+      }}
+      select {{
+        background: #241c24;
+        color: #ffd6e7;
+      }}
+      .btn-start {{
+        background: linear-gradient(135deg, #f48fb1, #81c784);
+        color: #141216;
+        border: none;
+      }}
+      .btn-stop {{
+        background: #d84367;
+        color: #ffffff;
+        border: none;
+      }}
+      .btn-mute {{
+        background: #1f2b25;
+        color: #a8e6cf;
+      }}
+    </style>
+    </head>
+    <body>
+      <div class="live-box">
+        <div style="font-weight:700; color:#ff9ec2; font-size:1.0rem;">🧚‍♀️ Pixie Canlı Sesli Görüşme (🌐 İnternet & Hafıza Aktif)</div>
+        <div class="orb-wrap"><div id="orb" class="orb">🧚‍♀️</div></div>
+        <div id="status" class="status-text">Hazır! Başlamak için "Görüşmeyi Başlat"a dokun ✨</div>
+        <div class="controls">
+          <select id="voiceSelect" title="Pixie Ses Tonu">
+            <option value="Aoede" selected>Ses: Aoede (Tatlı & Canlı)</option>
+            <option value="Kore">Ses: Kore (Sıcak & Doğal)</option>
+            <option value="Puck">Ses: Puck (Enerjik)</option>
+          </select>
+          <button id="btnStart" class="btn-start" onclick="startLive()">🎙️ Görüşmeyi Başlat</button>
+          <button id="btnMute" class="btn-mute" onclick="toggleMute()" style="display:none;">🔇 Sustur</button>
+          <button id="btnStop" class="btn-stop" onclick="stopLive()" style="display:none;">⏹️ Bitir ve Sohbete Kaydet</button>
+        </div>
+        <div id="transcript" class="transcript-box">Konuşmalar bitirince aktif sohbet odasına & hafızaya kaydedilir... 🌸</div>
+      </div>
+
+      <script>
+      const RAW_KEY = {safe_api_key};
+      const API_KEY = String(RAW_KEY || "").replace(/[^A-Za-z0-9._-]/g, "");
+      const SYSTEM_INSTRUCTION = {safe_sys_prompt};
+      const LIVE_CANDIDATES = [
+        {{ version: "v1beta", model: "models/gemini-2.5-flash-native-audio-preview-09-2025", useSearch: true }},
+        {{ version: "v1beta", model: "models/gemini-2.5-flash-native-audio-preview-09-2025", useSearch: false }}
+      ];
+
+      let ws = null;
+      let audioCtx = null;
+      let playCtx = null;
+      let mediaStream = null;
+      let processor = null;
+      let isMuted = false;
+      let isSetupDone = false;
+      let userStopped = false;
+      let nextPlayTime = 0;
+      let activeSources = [];
+      let candidateIdx = 0;
+      let ignoreAudioUntilTurnComplete = false;
+
+      let chatLog = [];
+      let currentUserText = "";
+      let currentAiText = "";
+
+      const statusEl = document.getElementById("status");
+      const transcriptEl = document.getElementById("transcript");
+      const orbEl = document.getElementById("orb");
+
+      function renderTranscript() {{
+        let html = "";
+        for (const item of chatLog) {{
+          if (item.rol === "user") {{
+            html += '<div class="t-user"><b>🐰 Defne:</b> ' + item.icerik + '</div>';
+          }} else {{
+            html += '<div class="t-ai"><b>🧚‍♀️ Pixie:</b> ' + item.icerik + '</div>';
+          }}
+        }}
+        if (currentUserText.trim()) {{
+          html += '<div class="t-user"><b>🐰 Defne:</b> ' + currentUserText + '...</div>';
+        }}
+        if (currentAiText.trim()) {{
+          html += '<div class="t-ai"><b>🧚‍♀️ Pixie:</b> ' + currentAiText + '...</div>';
+        }}
+        transcriptEl.innerHTML = html || "Seni dinliyorum Defne... 🌸";
+        transcriptEl.scrollTop = transcriptEl.scrollHeight;
+      }}
+
+      function flushCurrentTurns() {{
+        if (currentUserText.trim()) {{
+          chatLog.push({{ rol: "user", icerik: currentUserText.trim() }});
+          currentUserText = "";
+        }}
+        if (currentAiText.trim()) {{
+          chatLog.push({{ rol: "assistant", icerik: currentAiText.trim() }});
+          currentAiText = "";
+        }}
+      }}
+
+      function setStatus(msg, state) {{
+        statusEl.innerText = msg;
+        orbEl.className = "orb " + (state || "");
+      }}
+
+      function stopPlayback() {{
+        activeSources.forEach(src => {{
+          try {{ src.stop(); }} catch(e) {{}}
+        }});
+        activeSources = [];
+        if (playCtx) nextPlayTime = playCtx.currentTime;
+      }}
+
+      function playPcm24k(base64Data) {{
+        if (ignoreAudioUntilTurnComplete) return;
+        if (!playCtx) {{
+          playCtx = new (window.AudioContext || window.webkitAudioContext)({{ sampleRate: 24000 }});
+        }}
+        if (playCtx.state === "suspended") playCtx.resume();
+
+        const binary = atob(base64Data);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        const int16 = new Int16Array(bytes.buffer);
+        const float32 = new Float32Array(int16.length);
+        for (let i = 0; i < int16.length; i++) float32[i] = int16[i] / 32768.0;
+
+        const buffer = playCtx.createBuffer(1, float32.length, 24000);
+        buffer.getChannelData(0).set(float32);
+
+        const source = playCtx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(playCtx.destination);
+
+        const now = playCtx.currentTime;
+        if (nextPlayTime < now) nextPlayTime = now;
+        source.start(nextPlayTime);
+        nextPlayTime += buffer.duration;
+        activeSources.push(source);
+
+        setStatus("🧚‍♀️ Pixie konuşuyor... (Araya girebilirsin)", "speaking");
+        source.onended = () => {{
+          activeSources = activeSources.filter(s => s !== source);
+          if (activeSources.length === 0 && ws && ws.readyState === WebSocket.OPEN) {{
+            setStatus("🎙️ Seni dinliyorum Defne...", "listening");
+          }}
+        }};
+      }}
+
+      function floatTo16BitPcmBase64(float32Array) {{
+        const buffer = new ArrayBuffer(float32Array.length * 2);
+        const view = new DataView(buffer);
+        for (let i = 0; i < float32Array.length; i++) {{
+          let s = Math.max(-1, Math.min(1, float32Array[i]));
+          view.setInt16(i * 2, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+        }}
+        let binary = "";
+        const bytes = new Uint8Array(buffer);
+        for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
+        return btoa(binary);
+      }}
+
+      function downsampleTo16k(buffer, inputSampleRate) {{
+        if (inputSampleRate === 16000) return buffer;
+        const ratio = inputSampleRate / 16000;
+        const newLength = Math.round(buffer.length / ratio);
+        const result = new Float32Array(newLength);
+        let offsetResult = 0;
+        let offsetBuffer = 0;
+        while (offsetResult < result.length) {{
+          const nextOffsetBuffer = Math.round((offsetResult + 1) * ratio);
+          let accum = 0, count = 0;
+          for (let i = offsetBuffer; i < nextOffsetBuffer && i < buffer.length; i++) {{
+            accum += buffer[i];
+            count++;
+          }}
+          result[offsetResult] = accum / (count || 1);
+          offsetResult++;
+          offsetBuffer = nextOffsetBuffer;
+        }}
+        return result;
+      }}
+
+      async function startLive() {{
+        if (!API_KEY) {{
+          setStatus("❌ API anahtarı bulunamadı.", "");
+          return;
+        }}
+        if (API_KEY.startsWith("AQ.")) {{
+          setStatus("⚠️ Secrets içindeki anahtar 'AQ.' ile başlıyor. AI Studio'dan 'AIzaSy...' ile başlayan standart API anahtarı eklemelisin.", "");
+          return;
+        }}
+        userStopped = false;
+        candidateIdx = 0;
+        chatLog = [];
+        currentUserText = "";
+        currentAiText = "";
+        ignoreAudioUntilTurnComplete = false;
+
+        try {{
+          setStatus("🔌 Mikrofon hazırlanıyor...", "");
+          if (!playCtx) {{
+            playCtx = new (window.AudioContext || window.webkitAudioContext)({{ sampleRate: 24000 }});
+          }}
+          if (playCtx.state === "suspended") await playCtx.resume();
+
+          mediaStream = await navigator.mediaDevices.getUserMedia({{
+            audio: {{
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true
+            }}
+          }});
+        }} catch (err) {{
+          setStatus("❌ Mikrofon erişim hatası: " + err.message, "");
+          return;
+        }}
+
+        connectWebSocket();
+      }}
+
+      function connectWebSocket() {{
+        isSetupDone = false;
+        const candidate = LIVE_CANDIDATES[candidateIdx];
+        const wsUrlObj = new URL("wss://[generativelanguage.googleapis.com/ws/google.ai.generativelanguage](https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage)." + candidate.version + ".GenerativeService.BidiGenerateContent");
+        wsUrlObj.searchParams.set("key", API_KEY);
+
+        setStatus("🔌 Bağlanıyor (" + candidate.model.split("/")[1] + ")...", "");
+
+        try {{
+          ws = new WebSocket(wsUrlObj.toString());
+        }} catch (wsErr) {{
+          cleanupMedia();
+          setStatus("❌ Bağlantı adresi hatası (Anahtar başlangıcı: " + API_KEY.slice(0, 6) + "...): " + wsErr.message, "");
+          return;
+        }}
+
+        ws.onopen = () => {{
+          const selectedVoice = document.getElementById("voiceSelect").value;
+          const setupObj = {{
+            model: candidate.model,
+            generationConfig: {{
+              responseModalities: ["AUDIO"],
+              speechConfig: {{
+                voiceConfig: {{
+                  prebuiltVoiceConfig: {{
+                    voiceName: selectedVoice
+                  }}
+                }}
+              }}
+            }},
+            inputAudioTranscription: {{}},
+            outputAudioTranscription: {{}},
+            systemInstruction: {{
+              parts: [{{ text: SYSTEM_INSTRUCTION }}]
+            }}
+          }};
+          if (candidate.useSearch) {{
+            setupObj.tools = [{{ googleSearch: {{}} }}];
+          }}
+          ws.send(JSON.stringify({{ setup: setupObj }}));
+        }};
+
+        ws.onmessage = async (event) => {{
+          let textData = event.data;
+          if (textData instanceof Blob) textData = await textData.text();
+          const data = JSON.parse(textData);
+
+          if (data.setupComplete && !isSetupDone) {{
+            isSetupDone = true;
+            startMicStreaming();
+            document.getElementById("btnStart").style.display = "none";
+            document.getElementById("btnMute").style.display = "inline-block";
+            document.getElementById("btnStop").style.display = "inline-block";
+            renderTranscript();
+            setStatus("🎙️ Bağlandı! Konuşabilirsin Defne...", "listening");
+          }}
+
+          if (data.serverContent) {{
+            if (data.serverContent.interrupted) {{
+              stopPlayback();
+              ignoreAudioUntilTurnComplete = true;
+              if (currentAiText.trim()) {{
+                chatLog.push({{ rol: "assistant", icerik: currentAiText.trim() + " (kesildi)" }});
+                currentAiText = "";
+              }}
+              renderTranscript();
+              setStatus("🎙️ Seni dinliyorum Defne...", "listening");
+            }}
+
+            if (data.serverContent.inputTranscription && data.serverContent.inputTranscription.text) {{
+              if (activeSources.length > 0) {{
+                stopPlayback();
+                ignoreAudioUntilTurnComplete = true;
+              }}
+              if (currentAiText.trim()) {{
+                chatLog.push({{ rol: "assistant", icerik: currentAiText.trim() }});
+                currentAiText = "";
+              }}
+              currentUserText += data.serverContent.inputTranscription.text;
+              renderTranscript();
+            }}
+
+            if (data.serverContent.outputTranscription && data.serverContent.outputTranscription.text) {{
+              ignoreAudioUntilTurnComplete = false;
+              if (currentUserText.trim()) {{
+                chatLog.push({{ rol: "user", icerik: currentUserText.trim() }});
+                currentUserText = "";
+              }}
+              currentAiText += data.serverContent.outputTranscription.text;
+              renderTranscript();
+            }}
+
+            const turn = data.serverContent.modelTurn;
+            if (turn && turn.parts) {{
+              ignoreAudioUntilTurnComplete = false;
+              for (const part of turn.parts) {{
+                if (part.inlineData && part.inlineData.data) {{
+                  playPcm24k(part.inlineData.data);
+                }}
+                if (part.text && !part.thought) {{
+                  const temizParca = part.text.replace(/\*+[A-Za-z\s]+\*+/g, "").trim();
+                  if (temizParca) {{
+                    if (currentUserText.trim()) {{
+                      chatLog.push({{ rol: "user", icerik: currentUserText.trim() }});
+                      currentUserText = "";
+                    }}
+                    currentAiText += " " + temizParca;
+                    renderTranscript();
+                  }}
+                }}
+              }}
+            }}
+
+            if (data.serverContent.turnComplete) {{
+              ignoreAudioUntilTurnComplete = false;
+              flushCurrentTurns();
+              renderTranscript();
+            }}
+          }}
+        }};
+
+        ws.onerror = () => {{}};
+
+        ws.onclose = (ev) => {{
+          if (userStopped) {{
+            return;
+          }}
+          if (!isSetupDone && candidateIdx + 1 < LIVE_CANDIDATES.length) {{
+            candidateIdx++;
+            connectWebSocket();
+            return;
+          }}
+          cleanupMedia();
+          const sebep = ev.reason ? " (" + ev.reason + ")" : " (Kod: " + ev.code + ")";
+          stopLiveUI("⚠️ Bağlantı kapandı" + sebep);
+        }};
+      }}
+
+      function startMicStreaming() {{
+        if (processor) return;
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const source = audioCtx.createMediaStreamSource(mediaStream);
+        processor = audioCtx.createScriptProcessor(1024, 1, 1);
+
+        processor.onaudioprocess = (e) => {{
+          if (!isSetupDone || isMuted || !ws || ws.readyState !== WebSocket.OPEN) return;
+          const inputData = e.inputBuffer.getChannelData(0);
+          const pcm16k = downsampleTo16k(inputData, audioCtx.sampleRate);
+          const base64Audio = floatTo16BitPcmBase64(pcm16k);
+          ws.send(JSON.stringify({{
+            realtimeInput: {{
+              mediaChunks: [{{
+                mimeType: "audio/pcm;rate=16000",
+                data: base64Audio
+              }}]
+            }}
+          }}));
+        }};
+
+        source.connect(processor);
+        processor.connect(audioCtx.destination);
+      }}
+
+      function toggleMute() {{
+        isMuted = !isMuted;
+        const btn = document.getElementById("btnMute");
+        if (isMuted) {{
+          btn.innerText = "🎙️ Sesi Aç";
+          setStatus("🔇 Mikrofon sessize alındı", "");
+        }} else {{
+          btn.innerText = "🔇 Sustur";
+          setStatus("🎙️ Seni dinliyorum Defne...", "listening");
+        }}
+      }}
+
+      function cleanupMedia() {{
+        stopPlayback();
+        if (processor) {{ try {{ processor.disconnect(); }} catch(e) {{}} processor = null; }}
+        if (audioCtx) {{ try {{ audioCtx.close(); }} catch(e) {{}} audioCtx = null; }}
+        if (mediaStream) {{ mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }}
+      }}
+
+      function stopLiveUI(msg) {{
+        document.getElementById("btnStart").style.display = "inline-block";
+        document.getElementById("btnMute").style.display = "none";
+        document.getElementById("btnStop").style.display = "none";
+        setStatus(msg || "Görüşme sonlandırıldı 🌸", "");
+      }}
+
+      function saveTranscriptToStreamlit() {{
+        flushCurrentTurns();
+        const payload = JSON.stringify(chatLog);
+        const parentDoc = window.parent.document;
+        const textareas = parentDoc.querySelectorAll("textarea");
+        for (const ta of textareas) {{
+          if (ta.getAttribute("aria-label") === "LIVE_TRANSCRIPT_BRIDGE") {{
+            const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value").set;
+            nativeSetter.call(ta, payload);
+            ta.dispatchEvent(new Event("input", {{ bubbles: true }}));
+            ta.dispatchEvent(new Event("change", {{ bubbles: true }}));
+            setTimeout(() => {{
+              const buttons = parentDoc.querySelectorAll("button");
+              for (const b of buttons) {{
+                if (b.innerText && b.innerText.includes("LIVE_SAVE_TRIGGER")) {{
+                  b.click();
+                  break;
+                }}
+              }}
+            }}, 350);
+            break;
+          }}
+        }}
+      }}
+
+      function stopLive() {{
+        userStopped = true;
+        cleanupMedia();
+        if (ws) {{ try {{ ws.close(); }} catch(e) {{}} ws = null; }}
+        stopLiveUI("Görüşme sohbete & hafızaya kaydediliyor... 💾🌸");
+        saveTranscriptToStreamlit();
+      }}
+      </script>
+    </body>
+    </html>
+    """
+    components.html(live_html, height=350)
+
+# --- 6. AKILLI BAŞLIK ÜRETİCİ VE ÇOKLU SOHBET YÖNETİMİ ---
+def akilli_baslik_uret(ilk_icerik):
+    temiz = ilk_icerik.strip()
+    if not temiz:
+        return "Yeni Sohbet 🌸"
+    istek = f"""
+    Aşağıdaki kullanıcı mesajı için sohbet listesinde görünecek ÇOK KISA, özetleyici, Türkçe bir başlık üret.
+    Kurallar:
+    - En fazla 3-4 kelime olsun.
+    - Sonuna konuya uygun 1 adet tatlı emoji ekle.
+    - Tırnak işareti, nokta veya açıklama yazma; sadece başlığı döndür.
+    Mesaj: "{temiz[:300]}"
+    """
+    for model_adi in MODELLER:
+        try:
+            yanit = client.models.generate_content(
+                model=model_adi,
+                contents=istek
+            )
+            if yanit.text:
+                baslik = yanit.text.strip().strip('"').strip("'")
+                if baslik:
+                    return baslik[:35]
+        except Exception:
+            continue
+    return (temiz[:24] + "...") if len(temiz) > 24 else temiz
+
+def yeni_sohbet_olustur(baslik="Yeni Sohbet 🌸", mesajlar=None):
+    return {
+        "id": str(uuid.uuid4())[:8],
+        "baslik": baslik,
+        "tarih": tr_simdi().strftime("%d.%m.%Y %H:%M"),
+        "mesajlar": mesajlar if mesajlar is not None else []
+    }
+
+def hafiza_kaydet(veri):
+    with open(HAFIZA_DOSYASI, "w", encoding="utf-8") as f:
+        json.dump(veri, f, ensure_ascii=False, indent=2)
+
+def hafiza_yukle():
+    ilk_sohbet = yeni_sohbet_olustur()
+    varsayilan = {
+        "profil": [
+            "Defne, 20 yaşında, Ankara'da yaşıyor.",
+            "Biyomedikal Cihaz Teknolojisi 2. sınıf ve AÖF Tıbbi Dokümantasyon okuyor.",
+            "İlgi alanları: Oyunlar (Sims 4, Stardew Valley), el işi takı, kitaplar, tavşanlar, şeftali.",
+            "Öğrenme stili: Görsel, analojik, oyun/günlük hayat benzetmeleriyle hızlı kavrıyor."
+        ],
+        "ayna_kelimeleri": ["ya", "wallahi", "deli olurum"],
+        "takildigi_konular": [],
+        "son_konu_ozeti": "",
+        "son_konu_tarihi": "",
+        "sohbetler": [ilk_sohbet],
+        "aktif_sohbet_id": ilk_sohbet["id"]
+    }
+    if os.path.exists(HAFIZA_DOSYASI):
+        try:
+            with open(HAFIZA_DOSYASI, "r", encoding="utf-8") as f:
+                veri = json.load(f)
+                if isinstance(veri, dict):
+                    if "sohbet_gecmisi" in veri and "sohbetler" not in veri:
+                        eski_mesajlar = veri.pop("sohbet_gecmisi", [])
+                        aktarilan = yeni_sohbet_olustur("Önceki Sohbet ✨", eski_mesajlar)
+                        veri["sohbetler"] = [aktarilan]
+                        veri["aktif_sohbet_id"] = aktarilan["id"]
+
+                    for anahtar, deger in varsayilan.items():
+                        if anahtar not in veri:
+                            veri[anahtar] = deger
+
+                    if not veri["sohbetler"]:
+                        yeni = yeni_sohbet_olustur()
+                        veri["sohbetler"] = [yeni]
+                        veri["aktif_sohbet_id"] = yeni["id"]
+
+                    hafiza_kaydet(veri)
+                    return veri
+        except (json.JSONDecodeError, ValueError):
+            pass
+    hafiza_kaydet(varsayilan)
+    return varsayilan
+
+def aktif_sohbeti_bul(veri):
+    aktif_id = veri.get("aktif_sohbet_id")
+    for s in veri["sohbetler"]:
+        if s["id"] == aktif_id:
+            return s
+    veri["aktif_sohbet_id"] = veri["sohbetler"][0]["id"]
+    return veri["sohbetler"][0]
+
+# --- 7. KADEMELİ ANLATIM VE GÜNÜN NOTU ---
+ANLAMAMA_TETIKLEYICILERI = ["anlamadım", "ne?", "bilmiyorum", "kafam karıştı", "oturmadı", "tekrar", "nasıl yani"]
+
+STRATEJI_HARITASI = {
+    0: "1. AŞAMA (Kısa Tanım): Konuyu 1-2 net cümleyle tanımla.",
+    1: "2. AŞAMA (Analoji): Kullanıcı anlamadı! Aynı kelimeleri tekrarlama, günlük hayattan veya oyunlardan somut benzetme yap.",
+    2: "3. AŞAMA (Somut Örnek): Benzetme yetmedi, doğrudan somut bir senaryo/örnek üzerinden göster.",
+    3: "4. AŞAMA (Adım Adım Çözüm): En temel seviyeye in, 1-2-3 şeklinde küçük adımlara böl."
+}
+
+GUNUN_NOTLARI = [
+    "🌸 Küçük adımlar da seni hedefe götürür; bugün sadece bir konuyu bile halletmen harika!",
+    "🐰 Tavşan hızında değil, kaplumbağa kararlılığında ilerlesen bile kazanıyorsun.",
+    "🌿 Bir fincan kahve/çay eşliğinde 25 dakikalık odaklanma bile mucizeler yaratır.",
+    "✨ İki bölümü birden götürmek herkesin harcı değil, kendine biraz kredi ver!",
+    "🍑 Zorlandığın her konu, sınavda karşına çıkınca gülümseyeceğin bir puana dönüşecek."
+]
+
+if "anlatim_sayaci" not in st.session_state:
+    st.session_state.anlatim_sayaci = 0
+if "silme_onayi" not in st.session_state:
+    st.session_state.silme_onayi = None
+if "neden_aciklamasi" not in st.session_state:
+    st.session_state.neden_aciklamasi = {}
+if "ses_onbellegi" not in st.session_state:
+    st.session_state.ses_onbellegi = {}
+if "otomatik_ses_index" not in st.session_state:
+    st.session_state.otomatik_ses_index = None
+if "gunun_notu" not in st.session_state:
+    st.session_state.gunun_notu = random.choice(GUNUN_NOTLARI)
+if "hizli_istek" not in st.session_state:
+    st.session_state.hizli_istek = None
+if "live_aktif" not in st.session_state:
+    st.session_state.live_aktif = False
+
+hafiza_verisi = hafiza_yukle()
+aktif_sohbet = aktif_sohbeti_bul(hafiza_verisi)
+
+# --- 8. SOL MENÜ (SOHBET ODALARI + AYARLAR) ---
+with st.sidebar:
+    if st.button("➕ Yeni Sohbet Başlat", use_container_width=True):
+        yeni_oda = yeni_sohbet_olustur()
+        hafiza_verisi["sohbetler"].insert(0, yeni_oda)
+        hafiza_verisi["aktif_sohbet_id"] = yeni_oda["id"]
+        st.session_state.anlatim_sayaci = 0
+        st.session_state.neden_aciklamasi = {}
+        st.session_state.ses_onbellegi = {}
+        st.session_state.otomatik_ses_index = None
+        st.session_state.silme_onayi = None
+        hafiza_kaydet(hafiza_verisi)
+        st.rerun()
+
+    st.markdown("### 💬 Önceki Sohbetlerim")
+    for s_idx, sohbet_item in enumerate(hafiza_verisi["sohbetler"]):
+        secili_mi = (sohbet_item["id"] == aktif_sohbet["id"])
+        etiket = f"🌸 {sohbet_item['baslik']}" if secili_mi else f"💬 {sohbet_item['baslik']}"
+        scol1, scol2 = st.columns([0.82, 0.18])
+        if scol1.button(etiket, key=f"sec_sohbet_{sohbet_item['id']}", use_container_width=True):
+            hafiza_verisi["aktif_sohbet_id"] = sohbet_item["id"]
+            st.session_state.anlatim_sayaci = 0
+            st.session_state.neden_aciklamasi = {}
+            st.session_state.ses_onbellegi = {}
+            st.session_state.otomatik_ses_index = None
+            st.session_state.silme_onayi = None
+            hafiza_kaydet(hafiza_verisi)
+            st.rerun()
+        if scol2.button("🗑️", key=f"sil_sohbet_btn_{sohbet_item['id']}"):
+            st.session_state.silme_onayi = ("sohbet", sohbet_item["id"])
+
+        if st.session_state.silme_onayi == ("sohbet", sohbet_item["id"]):
+            st.warning(f"**'{sohbet_item['baslik']}'** silinsin mi? Emin misin?")
+            onay_c1, onay_c2 = st.columns(2)
+            if onay_c1.button("✅ Evet, Sil", key=f"evet_sohbet_{sohbet_item['id']}", use_container_width=True):
+                hafiza_verisi["sohbetler"].pop(s_idx)
+                if not hafiza_verisi["sohbetler"]:
+                    yeni_oda = yeni_sohbet_olustur()
+                    hafiza_verisi["sohbetler"] = [yeni_oda]
+                hafiza_verisi["aktif_sohbet_id"] = hafiza_verisi["sohbetler"][0]["id"]
+                st.session_state.silme_onayi = None
+                hafiza_kaydet(hafiza_verisi)
+                st.rerun()
+            if onay_c2.button("❌ İptal", key=f"iptal_sohbet_{sohbet_item['id']}", use_container_width=True):
+                st.session_state.silme_onayi = None
+                st.rerun()
+
+    with st.expander("✏️ Aktif Sohbet Başlığını Düzenle"):
+        yeni_baslik_girdi = st.text_input("Başlık", value=aktif_sohbet["baslik"], label_visibility="collapsed")
+        if st.button("Kaydet", use_container_width=True):
+            if yeni_baslik_girdi.strip():
+                aktif_sohbet["baslik"] = yeni_baslik_girdi.strip()
+                hafiza_kaydet(hafiza_verisi)
+                st.rerun()
+
+    st.divider()
+    ruh_hali = st.selectbox(
+        "🎭 Pixie'nin Modu",
+        ["⚖️ Otomatik (Duruma Göre)", "📚 Sınav & Ders Modu", "☕ Kahve & Sohbet Modu"]
+    )
+    sadece_dinle = st.toggle("🤫 Sadece Dinle (Sessizlik Modu)", value=False)
+    otomatik_seslendir = st.toggle("🔊 Cevapları Otomatik Seslendir", value=False)
+
+    st.divider()
+    st.header("📚 Sabit Ders Notları (PDF / TXT)")
+    yuklenen_dosyalar = st.file_uploader(
+        "Kalıcı not yükle",
+        type=["pdf", "txt"],
+        accept_multiple_files=True,
+        label_visibility="collapsed"
+    )
+    ders_metni = ""
+    if yuklenen_dosyalar:
+        for dosya in yuklenen_dosyalar:
+            if dosya.name.endswith(".pdf"):
+                okuyucu = PdfReader(dosya)
+                for sayfa in okuyucu.pages:
+                    ders_metni += (sayfa.extract_text() or "") + "\n"
+            else:
+                ders_metni += dosya.read().decode("utf-8", errors="ignore") + "\n"
+        st.success(f"📑 {len(yuklenen_dosyalar)} sabit ders notu aktif.")
+
+    st.divider()
+    st.caption(f"💬 Bu Sohbette: {len(aktif_sohbet['mesajlar'])} mesaj | 🤖 Aktif Motor: {MODELLER[0]}")
+
+    st.header("⚠️ Hata Arşivi")
+    if hafiza_verisi["takildigi_konular"]:
+        for i, konu in enumerate(hafiza_verisi["takildigi_konular"]):
+            col1, col2 = st.columns([0.85, 0.15])
+            col1.markdown(f"• {konu}")
+            if col2.button("❌", key=f"sil_konu_{i}"):
+                st.session_state.silme_onayi = ("konu", i)
+            if st.session_state.silme_onayi == ("konu", i):
+                st.warning("Silmek istediğine emin misin?")
+                c1, c2 = st.columns(2)
+                if c1.button("Evet", key=f"evet_konu_{i}"):
+                    hafiza_verisi["takildigi_konular"].pop(i)
+                    hafiza_kaydet(hafiza_verisi)
+                    st.session_state.silme_onayi = None
+                    st.rerun()
+                if c2.button("İptal", key=f"iptal_konu_{i}"):
+                    st.session_state.silme_onayi = None
+                    st.rerun()
+    else:
+        st.caption("Henüz kaydedilmiş bir hata yok ✨")
+
+    st.header("🧠 Hafıza Paneli")
+    for i, not_item in enumerate(hafiza_verisi["profil"]):
+        col1, col2 = st.columns([0.85, 0.15])
+        col1.markdown(f"• {not_item}")
+        if col2.button("❌", key=f"sil_not_{i}"):
+            st.session_state.silme_onayi = ("not", i)
+        if st.session_state.silme_onayi == ("not", i):
+            st.warning("Silmek istediğine emin misin?")
+            c1, c2 = st.columns(2)
+            if c1.button("Evet", key=f"evet_not_{i}"):
+                hafiza_verisi["profil"].pop(i)
+                hafiza_kaydet(hafiza_verisi)
+                st.session_state.silme_onayi = None
+                st.rerun()
+            if c2.button("İptal", key=f"iptal_not_{i}"):
+                st.session_state.silme_onayi = None
+                st.rerun()
+
+# --- 9. ÜST KONTROL ÇUBUĞU, LIVE MODU VE KARŞILAMA EKRANI ---
+ust_c1, ust_c2, ust_c3 = st.columns([0.34, 0.33, 0.33])
+with ust_c1:
+    if st.button("☰ Sohbetler", use_container_width=True):
+        components.html("""
+            <script>
+            const doc = window.parent.document;
+            const btn = doc.querySelector('[data-testid="stSidebarCollapsedControl"] button') 
+                     || doc.querySelector('[data-testid="collapsedControl"] button')
+                     || doc.querySelector('header button');
+            if (btn) btn.click();
+            </script>
+        """, height=0)
+with ust_c2:
+    live_etiket = "⏹️ Live Kapat" if st.session_state.live_aktif else "🎙️ Live Modu"
+    if st.button(live_etiket, use_container_width=True):
+        st.session_state.live_aktif = not st.session_state.live_aktif
+        st.rerun()
+with ust_c3:
+    if st.button("➕ Yeni Sohbet", use_container_width=True):
+        yeni_oda = yeni_sohbet_olustur()
+        hafiza_verisi["sohbetler"].insert(0, yeni_oda)
+        hafiza_verisi["aktif_sohbet_id"] = yeni_oda["id"]
+        st.session_state.anlatim_sayaci = 0
+        st.session_state.neden_aciklamasi = {}
+        st.session_state.ses_onbellegi = {}
+        st.session_state.otomatik_ses_index = None
+        st.session_state.silme_onayi = None
+        hafiza_kaydet(hafiza_verisi)
+        st.rerun()
+
+live_dokum_json = st.text_area("LIVE_TRANSCRIPT_BRIDGE", key="live_bridge_input", label_visibility="collapsed")
+if st.button("LIVE_SAVE_TRIGGER", key="live_save_btn"):
+    if live_dokum_json.strip():
+        try:
+            kayitlar = json.loads(live_dokum_json)
+            if isinstance(kayitlar, list) and kayitlar:
+                simdi_kayit = tr_simdi().strftime("%d.%m.%Y %H:%M")
+                ilk_kullanici_mesaji = ""
+                for item in kayitlar:
+                    rol = item.get("rol", "user")
+                    icerik = item.get("icerik", "").strip()
+                    if icerik:
+                        if rol == "user" and not ilk_kullanici_mesaji:
+                            ilk_kullanici_mesaji = icerik
+                        etiketli_icerik = f"🎙️ *(Canlı Görüşme)*\n\n{icerik}" if rol == "user" else icerik
+                        aktif_sohbet["mesajlar"].append({
+                            "rol": rol,
+                            "icerik": etiketli_icerik,
+                            "zaman": simdi_kayit
+                        })
+                yeni_hafiza_notlari = live_hafiza_cikar(kayitlar, hafiza_verisi["profil"])
+                for yeni_not in yeni_hafiza_notlari:
+                    if yeni_not not in hafiza_verisi["profil"]:
+                        hafiza_verisi["profil"].append(yeni_not)
+
+                if ilk_kullanici_mesaji:
+                    hafiza_verisi["son_konu_ozeti"] = ilk_kullanici_mesaji[:160]
+                    hafiza_verisi["son_konu_tarihi"] = simdi_kayit
+                if aktif_sohbet["baslik"] == "Yeni Sohbet 🌸":
+                    aktif_sohbet["baslik"] = akilli_baslik_uret(ilk_kullanici_mesaji) if ilk_kullanici_mesaji else "Canlı Görüşme 🎙️"
+                hafiza_kaydet(hafiza_verisi)
+                st.toast("💾 Canlı görüşme sohbet geçmişine ve hafızaya kaydedildi! 🌸")
+        except Exception:
+            pass
+    st.session_state.live_aktif = False
+    st.rerun()
+
+st.markdown("""
+    <style>
+    textarea[aria-label="LIVE_TRANSCRIPT_BRIDGE"] {
+        position: fixed !important;
+        left: -9999px !important;
+        height: 1px !important;
+        width: 1px !important;
+        opacity: 0 !important;
+    }
+    </style>
+    <script>
+    const btns = window.parent.document.querySelectorAll('button');
+    btns.forEach(b => {
+        if (b.innerText && b.innerText.includes('LIVE_SAVE_TRIGGER')) {
+            b.style.display = 'none';
+        }
+    });
+    </script>
+""", unsafe_allow_html=True)
+
+if st.session_state.live_aktif:
+    canli_sohbet_paneli_ciz(
+        API_KEY,
+        hafiza_verisi["profil"],
+        hafiza_verisi["takildigi_konular"],
+        hafiza_verisi.get("son_konu_ozeti", ""),
+        ders_metni
+    )
+
+st.markdown(f"""
+    <div class="pixie-header">
+        <p class="pixie-title">🧚‍♀️ {YAPAY_ZEKA_ADI} • {aktif_sohbet['baslik']}</p>
+        <p class="pixie-subtitle">{st.session_state.gunun_notu}</p>
+    </div>
+""", unsafe_allow_html=True)
+
+if sadece_dinle:
+    st.info("🤫 **Sessizlik Modu Aktif:** Şu an sadece seni dinliyorum ve yazdıklarını kaydediyorum, cevap vermeyeceğim.")
+
+if not aktif_sohbet["mesajlar"] and not st.session_state.live_aktif:
+    selam_sozu = tr_selamla()
+    son_konu = hafiza_verisi.get("son_konu_ozeti", "").strip()
+    son_tarih = hafiza_verisi.get("son_konu_tarihi", "").strip()
+    devam_html = ""
+    if son_konu:
+        devam_html = f"<p style='margin-top:8px; color:#a8e6cf; font-size:0.9rem;'>💭 <b>Kaldığımız yerden:</b> En son ({son_tarih}) <i>\"{son_konu}\"</i> konusunu konuşuyorduk — hâlâ onunla mı ilgileniyorsun, ne oldu? ✨</p>"
+
+    st.markdown(f"""
+        <div class="welcome-card">
+            <h3>{selam_sozu} Defne! 🌸🐰</h3>
+            <p>Yeni bir sayfa açtık! <b>"araştır: ..."</b> yazarak güvenilir kaynaklardan arama yaptırabilir ya da <b>🎙️ Live Modu</b> ile canlı konuşabilirsin ✨</p>
+            {devam_html}
+        </div>
+    """, unsafe_allow_html=True)
+
+    k1, k2, k3, k4 = st.columns(4)
+    if k1.button("📚 Ders Çalışalım", use_container_width=True):
+        st.session_state.hizli_istek = "Bugün ders çalışmak istiyorum, hangi konudan başlayalım?"
+    if k2.button("🌐 Bana Bir Şey Araştır", use_container_width=True):
+        st.session_state.hizli_istek = "İlgi alanlarıma göre güvenilir kaynaklardan araştırıp bana şaşırtıcı bir bilgi anlatır mısın?"
+    if k3.button("☕ Sohbet Edelim", use_container_width=True):
+        st.session_state.hizli_istek = f"{selam_sozu} Pixie, nasılsın? Kaldığımız yerden sohbet edelim!"
+    if k4.button("✨ Günü Planla", use_container_width=True):
+        st.session_state.hizli_istek = "Bugün yapmam gerekenleri kısa ve tatlı bir plana dökelim mi?"
+
+# --- 10. SOHBET AKIŞI VE MİNİ QUIZ KARTLARI ---
+def mesaji_ciz(metin_icerik):
+    if "[[CEVAP:" in metin_icerik and "]]" in metin_icerik:
+        parcalar = metin_icerik.split("[[CEVAP:", 1)
+        soru_kismi = parcalar[0].strip()
+        cevap_ve_devam = parcalar[1].split("]]", 1)
+        gizli_cevap = cevap_ve_devam[0].strip()
+        devam_kismi = cevap_ve_devam[1].strip() if len(cevap_ve_devam) > 1 else ""
+
+        if soru_kismi:
+            st.markdown(soru_kismi)
+        with st.expander("💡 Cevabı Gör (Mini Quiz Kartı)"):
+            st.success(gizli_cevap)
+        if devam_kismi:
+            st.markdown(devam_kismi)
+    else:
+        st.markdown(metin_icerik)
+
+for idx, mesaj in enumerate(aktif_sohbet["mesajlar"]):
+    zaman_etiketi = mesaj.get("zaman", "")
+    avatar_ikonu = "🐰" if mesaj["rol"] == "user" else "🧚‍♀️"
+    with st.chat_message(mesaj["rol"], avatar=avatar_ikonu):
+        if zaman_etiketi:
+            st.caption(zaman_etiketi)
+        mesaji_ciz(mesaj["icerik"])
+
+        if mesaj["rol"] == "assistant":
+            btn_col1, btn_col2 = st.columns([1, 1])
+
+            with btn_col1:
+                if st.button("🔊 Sesli Dinle", key=f"ses_btn_{aktif_sohbet['id']}_{idx}"):
+                    cache_key = f"{aktif_sohbet['id']}_{idx}"
+                    if cache_key not in st.session_state.ses_onbellegi:
+                        with st.spinner("Ses hazırlanıyor... 🎵"):
+                            st.session_state.ses_onbellegi[cache_key] = metni_sese_cevir(mesaj["icerik"])
+
+            with btn_col2:
+                if st.button("🤔 Neden böyle düşündün?", key=f"neden_btn_{aktif_sohbet['id']}_{idx}"):
+                    cache_key = f"{aktif_sohbet['id']}_{idx}"
+                    onceki_soru = aktif_sohbet["mesajlar"][idx - 1]["icerik"] if idx > 0 else ""
+                    aciklama_istemi = f"""
+                    Az önce kullanıcıya şu cevabı verdin: "{mesaj['icerik']}"
+                    Kullanıcının mesajı şuydu: "{onceki_soru}"
+                    Kullanıcı profili: {hafiza_verisi['profil']}
+                    Hata arşivi: {hafiza_verisi['takildigi_konular']}
+                    2-3 kısa maddede açıkla: Bu cevabı verirken hangi mantığı kurdun ve hangi profil/hata bilgisini dikkate aldın?
+                    """
+                    aciklama_metni = "Şu an düşünce arka planı alınamadı, birazdan tekrar dene 🌸"
+                    for model_adi in MODELLER:
+                        try:
+                            aciklama = client.models.generate_content(
+                                model=model_adi,
+                                contents=aciklama_istemi
+                            )
+                            if aciklama.text:
+                                aciklama_metni = aciklama.text
+                                break
+                        except Exception:
+                            continue
+                    st.session_state.neden_aciklamasi[cache_key] = aciklama_metni
+
+            cache_key = f"{aktif_sohbet['id']}_{idx}"
+            if cache_key in st.session_state.ses_onbellegi and st.session_state.ses_onbellegi[cache_key]:
+                otomatik_cal = (st.session_state.otomatik_ses_index == cache_key)
+                st.audio(st.session_state.ses_onbellegi[cache_key], format="audio/mp3", autoplay=otomatik_cal)
+                if otomatik_cal:
+                    st.session_state.otomatik_ses_index = None
+
+            if cache_key in st.session_state.neden_aciklamasi:
+                st.info(f"**🧠 Pixie'nin Düşünce Arka Planı:**\n\n{st.session_state.neden_aciklamasi[cache_key]}")
+
+# --- 11. GARANTİLİ MESAJ ÇUBUĞU ---
+girdi = None
+
+try:
+    girdi = st.chat_input(
+        f"{YAPAY_ZEKA_ADI}'ye yaz, 'araştır: ...' de veya dosya ekle... ✨",
+        accept_file="multiple",
+        accept_audio=True
+    )
+except TypeError:
+    try:
+        girdi = st.chat_input(
+            f"{YAPAY_ZEKA_ADI}'ye yaz veya dosya ekle... ✨",
+            accept_file="multiple"
+        )
+    except TypeError:
+        girdi = st.chat_input(f"{YAPAY_ZEKA_ADI}'ye yaz... ✨")
+
+if st.session_state.hizli_istek and not girdi:
+    girdi = st.session_state.hizli_istek
+    st.session_state.hizli_istek = None
+
+if girdi:
+    simdi = tr_simdi().strftime("%d.%m.%Y %H:%M")
+    selam_sozu = tr_selamla()
+
+    if isinstance(girdi, str):
+        metin = girdi
+        eklenen_dosyalar = []
+        ses_kaydi = None
+    else:
+        metin = getattr(girdi, "text", "") or ""
+        eklenen_dosyalar = getattr(girdi, "files", []) or []
+        ses_kaydi = getattr(girdi, "audio", None)
+
+    gorunen_etiketler = []
+    if ses_kaydi:
+        gorunen_etiketler.append("🎙️ *[Sesli mesaj]*")
+    for dosya in eklenen_dosyalar:
+        gorunen_etiketler.append(f"📎 *{dosya.name}*")
+
+    kayit_metni = " ".join(gorunen_etiketler)
+    if metin:
+        kayit_metni = f"{kayit_metni}\n\n{metin}".strip()
+
+    if not aktif_sohbet["mesajlar"]:
+        if metin.strip():
+            aktif_sohbet["baslik"] = akilli_baslik_uret(metin.strip())
+        elif eklenen_dosyalar:
+            aktif_sohbet["baslik"] = f"Belge: {eklenen_dosyalar[0].name[:20]} 📎"
+        else:
+            aktif_sohbet["baslik"] = "Sesli Sohbet 🎙️"
+
+    aktif_sohbet["mesajlar"].append({"rol": "user", "icerik": kayit_metni, "zaman": simdi})
+
+    with st.chat_message("user", avatar="🐰"):
+        st.caption(simdi)
+        if ses_kaydi:
+            st.audio(ses_kaydi.getvalue(), format=ses_kaydi.type or "audio/wav")
+        for dosya in eklenen_dosyalar:
+            if dosya.type and dosya.type.startswith("image/"):
+                st.image(dosya.getvalue(), caption=dosya.name, width=280)
+            elif dosya.type and dosya.type.startswith("audio/"):
+                st.audio(dosya.getvalue(), format=dosya.type)
+            else:
+                st.caption(f"📎 {dosya.name}")
+        if metin:
+            st.markdown(metin)
+
+    if sadece_dinle:
+        hafiza_kaydet(hafiza_verisi)
+        st.toast("🤫 Kaydedildi. Yanındayım, cevap vermedim.")
+        st.rerun()
+
+    kullanici_mesajlari = [m["icerik"] for m in aktif_sohbet["mesajlar"] if m["rol"] == "user"]
+    sohbet_tikandi_mi = (
+        len(kullanici_mesajlari) >= 2
+        and len(kullanici_mesajlari[-1].strip()) <= 20
+        and len(kullanici_mesajlari[-2].strip()) <= 20
+    )
+
+    mesaj_kucuk = metin.lower()
+    if any(k in mesaj_kucuk for k in ANLAMAMA_TETIKLEYICILERI):
+        st.session_state.anlatim_sayaci = min(st.session_state.anlatim_sayaci + 1, 3)
+    else:
+        st.session_state.anlatim_sayaci = 0
+
+    aktif_strateji = STRATEJI_HARITASI[st.session_state.anlatim_sayaci]
+
+    mod_talimati = ""
+    if "Sınav" in ruh_hali:
+        mod_talimati = "ŞU AN SINAV & DERS MODUNDASIN: Net, odaklı, öğretici ol. Sadece önemli yerleri vurgulayan ölçülü emojiler (📌, 💡, ✅) kullan."
+    elif "Kahve" in ruh_hali:
+        mod_talimati = "ŞU AN KAHVE & SOHBET MODUNDASIN: Çok sıcak, esprili, samimi ol ve bolca tatlı emoji (🌸, ✨, 🐰, ☕, 🌷) kullan!"
+    else:
+        mod_talimati = "OTOMATİK MODDASIN: Sohbette sıcak ve bol emojili (🌸, ✨, 🐰, 🌷), ders anlatırken ise net ama canlı emojili (📌, 💡, ✨) ol."
+
+    canlandirici_talimati = ""
+    if sohbet_tikandi_mi:
+        canlandirici_talimati = """
+        ⚠️ KONUŞMA CANLANDIRICI DEVREDE:
+        Kullanıcı arka arkaya kısa cevaplar verdi, sohbet duraksadı!
+        Sakın "Görüşürüz", "İyi geceler", "Başka sorun varsa buradayım" deyip konuşmayı kapatma!
+        Bunun yerine kullanıcının profilindeki ilgi alanlarından (oyunlar, tavşanlar, biyomedikal teknoloji, kitaplar, el işi takı vb.) biriyle ilgili güvenilir bilimsel/genel kültür bir bilgiyi:
+        "Biliyor musun, geçen senin [ilgi alanı] ile ilgilendiğini biliyorum — işte bilimsel kaynaklara göre..." diyerek sohbeti tatlı bir şekilde canlandır!
+        """
+
+    SISTEM_TALIMATI = f"""
+    Senin adın {YAPAY_ZEKA_ADI}. Defne'ye özel tasarlanmış, zamanın içinde yaşayan kişisel asistansın.
+    Türkiye tarih/saat: {simdi} | Şu anki saat dilimi selamı: {selam_sozu}.
+    Önceki konuşmadan kalan konu: "{hafiza_verisi.get('son_konu_ozeti', '')}" (Tarih: {hafiza_verisi.get('son_konu_tarihi', '')}).
+    {mod_talimati}
+    {canlandirici_talimati}
+
+    1. SAAT VE DEVAMLILIK:
+       - Sohbetin ilk mesajıysa saate uygun selam ver ({selam_sozu}) ve önceki konuşmadan kalan önemli bir konu varsa "Geçen şunu konuşuyorduk, hâlâ onunla mı ilgileniyorsun, ne oldu?" diye doğalca bağ kur.
+
+    2. EMOJİ VE HİTAP:
+       - Cevaplarında doğal ve sıcak emojiler kullan (✨, 🌸, 🐰, 💡, 📌, 🌷, ☕ vb.) ama satırları boğma.
+       - Sürekli aynı hitabı tekrarlama; 'kuzu' kelimesini neredeyse hiç kullanma (en fazla 10 mesajda 1 kez). 'Defne', 'canım', 'tatlım', 'balım' de veya hitapsız doğrudan konuya gir.
+
+    3. BAĞLAMI KENDİN ANLA & MİNİ QUIZ:
+       - DERS / TEKNİK SORU: Strateji: {aktif_strateji}. Sonda 1 kontrol sorusu sor. Mini quiz soruyorsan cevabı `[[CEVAP: kısa doğru cevap ve açıklaması]]` içine yaz.
+       - FİKİR / KOD / YORUM: Boş övgü ve robotik kalıp YASAK ("Harikasın!", "Size nasıl yardımcı olabilirim?" deme).
+       - SES, FOTOĞRAF VEYA BELGE GELDİYSE: Gönderilen görseli, ses kaydını veya belgeyi doğrudan inceleyip içeriğine göre cevap ver.
+
+    4. HAFIZA & GİZLİ ETİKETLER:
+       - Profil & İlgi Alanları={hafiza_verisi['profil']} | Hatalar={hafiza_verisi['takildigi_konular']}.
+       - Kalıcı YENİ bir bilgi/ilgi alanı varsa veya "şunu unutma / kaydet" dediyse en sona `[[NOT: yeni bilgi]]` ekle.
+       - Anlamadığı/hata yaptığı bir konu varsa en sona `[[HATA: konu adı]]` ekle.
+       - Konuşulan ana konuyu sonraki gün hatırlamak üzere en sona `[[KONU: 1 cümlelik konu özeti]]` ekle.
+    """
+
+    if ders_metni.strip():
+        SISTEM_TALIMATI += f"\nSABİT YÜKLÜ DERS NOTLARI:\n{ders_metni[:20000]}"
+
+    with st.chat_message("assistant", avatar="🧚‍♀️"):
+        son_gecmis = [
+            types.Content(
+                role="user" if m["rol"] == "user" else "model",
+                parts=[types.Part.from_text(text=m["icerik"])]
+            )
+            for m in aktif_sohbet["mesajlar"][-60:-1]
+        ]
+
+        son_parcalar = []
+        if ses_kaydi:
+            son_parcalar.append(types.Part.from_bytes(
+                data=ses_kaydi.getvalue(),
+                mime_type=ses_kaydi.type or "audio/wav"
+            ))
+
+        for dosya in eklenen_dosyalar:
+            dosya_turu = dosya.type or ""
+            if dosya_turu.startswith(("image/", "audio/")) or dosya_turu == "application/pdf":
+                son_parcalar.append(types.Part.from_bytes(
+                    data=dosya.getvalue(),
+                    mime_type=dosya_turu
+                ))
+            else:
+                icerik_metni = dosya.getvalue().decode("utf-8", errors="ignore")
+                son_parcalar.append(types.Part.from_text(
+                    text=f"[{dosya.name} içeriği]:\n{icerik_metni[:15000]}"
+                ))
+
+        if metin:
+            son_parcalar.append(types.Part.from_text(text=metin))
+        elif not son_parcalar:
+            son_parcalar.append(types.Part.from_text(text="Gönderdiğim içeriği incele."))
+
+        son_gecmis.append(types.Content(role="user", parts=son_parcalar))
+
+        yer_tutucu = st.empty()
+        tam_cevap = ""
+        grounding_linkleri = []
+        son_hata = ""
+
+        arama_gerekli_mi = ("araştır" in mesaj_kucuk) or sohbet_tikandi_mi
+
+        if metin.strip().lower().startswith("araştır"):
+            yer_tutucu.markdown("🔍 *Güvenilir kaynaklar taranıyor ve karşılaştırılıyor...* 🌐✨")
+            arastirma_sonucu = guvenilir_arastir(metin.strip(), hafiza_verisi["profil"])
+            if arastirma_sonucu:
+                tam_cevap = arastirma_sonucu
+
+        if not tam_cevap:
+            for model_adi in MODELLER:
+                try:
+                    tam_cevap = ""
+                    grounding_linkleri = []
+                    son_chunk = None
+                    yapilandirma = types.GenerateContentConfig(
+                        system_instruction=SISTEM_TALIMATI,
+                        tools=[types.Tool(google_search=types.GoogleSearch())] if arama_gerekli_mi else None
+                    )
+                    for parca in client.models.generate_content_stream(
+                        model=model_adi,
+                        contents=son_gecmis,
+                        config=yapilandirma
+                    ):
+                        son_chunk = parca
+                        if parca.text:
+                            tam_cevap += parca.text
+                            temiz_gorunum = (
+                                tam_cevap
+                                .split("[[NOT:")[0]
+                                .split("[[HATA:")[0]
+                                .split("[[KONU:")[0]
+                                .split("[[CEVAP:")[0]
+                                .strip()
+                            )
+                            yer_tutucu.markdown(temiz_gorunum + "▌")
+
+                    try:
+                        if son_chunk and son_chunk.candidates and son_chunk.candidates[0].grounding_metadata:
+                            chunks = son_chunk.candidates[0].grounding_metadata.grounding_chunks or []
+                            for ch in chunks[:4]:
+                                if getattr(ch, "web", None) and ch.web.uri:
+                                    b = ch.web.title or ch.web.uri
+                                    lnk = f"- [{b}]({ch.web.uri})"
+                                    if lnk not in grounding_linkleri:
+                                        grounding_linkleri.append(lnk)
+                    except Exception:
+                        pass
+
+                    if tam_cevap.strip():
+                        break
+                except Exception as e:
+                    son_hata = str(e)
+                    if arama_gerekli_mi:
+                        try:
+                            yanit_yedek = client.models.generate_content(
+                                model=model_adi,
+                                contents=son_gecmis,
+                                config=types.GenerateContentConfig(system_instruction=SISTEM_TALIMATI)
+                            )
+                            if yanit_yedek.text:
+                                tam_cevap = yanit_yedek.text
+                                break
+                        except Exception as e2:
+                            son_hata = str(e2)
+                    continue
+
+        if not tam_cevap.strip():
+            tam_cevap = f"Bağlantıda küçük bir aksaklık oldu Defne ({son_hata[:120]}). Tekrar dener misin? 🌸"
+
+        satirlar = tam_cevap.splitlines()
+        temiz_satirlar = []
+        for satir in satirlar:
+            if "[[NOT:" in satir:
+                yeni_not = satir.split("[[NOT:")[1].split("]]")[0].strip()
+                if yeni_not and yeni_not not in hafiza_verisi["profil"]:
+                    hafiza_verisi["profil"].append(yeni_not)
+            elif "[[HATA:" in satir:
+                yeni_hata = satir.split("[[HATA:")[1].split("]]")[0].strip()
+                if yeni_hata and yeni_hata not in hafiza_verisi["takildigi_konular"]:
+                    hafiza_verisi["takildigi_konular"].append(yeni_hata)
+            elif "[[KONU:" in satir:
+                yeni_konu = satir.split("[[KONU:")[1].split("]]")[0].strip()
+                if yeni_konu:
+                    hafiza_verisi["son_konu_ozeti"] = yeni_konu
+                    hafiza_verisi["son_konu_tarihi"] = simdi
+            else:
+                temiz_satirlar.append(satir)
+
+        son_metin = "\n".join(temiz_satirlar).strip()
+        if grounding_linkleri and "http" not in son_metin:
+            son_metin += "\n\n**📚 Kaynaklar:**\n" + "\n".join(grounding_linkleri)
+
+        if len(metin.strip()) > 12 and not hafiza_verisi.get("son_konu_ozeti"):
+            hafiza_verisi["son_konu_ozeti"] = metin.strip()[:140]
+            hafiza_verisi["son_konu_tarihi"] = simdi
+
+        yer_tutucu.empty()
+        mesaji_ciz(son_metin)
+
+        aktif_sohbet["mesajlar"].append({"rol": "assistant", "icerik": son_metin, "zaman": simdi})
+        hafiza_kaydet(hafiza_verisi)
+
+        if otomatik_seslendir:
+            yeni_idx = len(aktif_sohbet["mesajlar"]) - 1
+            cache_key = f"{aktif_sohbet['id']}_{yeni_idx}"
+            st.session_state.ses_onbellegi[cache_key] = metni_sese_cevir(son_metin)
+            st.session_state.otomatik_ses_index = cache_key
+
+        st.rerun()
