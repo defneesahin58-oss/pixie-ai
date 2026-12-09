@@ -1,6 +1,7 @@
 import os
 import re
 import json
+import uuid
 import random
 import asyncio
 from datetime import datetime
@@ -52,7 +53,6 @@ st.markdown("""
     .stAppDeployButton {display: none !important;}
     [data-testid="stStatusWidget"] {display: none !important;}
 
-    /* Başlık alanı */
     .pixie-header {
         background: linear-gradient(135deg, #1b171d 0%, #2b1d28 60%, #192922 100%);
         border: 1.5px solid #f48fb1;
@@ -75,7 +75,6 @@ st.markdown("""
         margin-bottom: 0;
     }
 
-    /* Karşılama kutusu */
     .welcome-card {
         background: linear-gradient(145deg, rgba(255, 182, 209, 0.12), rgba(168, 230, 207, 0.10));
         border: 1px dashed #f48fb1;
@@ -94,7 +93,6 @@ st.markdown("""
         margin: 0;
     }
 
-    /* Sohbet baloncukları */
     [data-testid="stChatMessage"] {
         border-radius: 18px !important;
         padding: 12px 16px !important;
@@ -103,7 +101,6 @@ st.markdown("""
         background-color: rgba(28, 25, 31, 0.55) !important;
     }
 
-    /* Butonlar */
     .stButton > button {
         border-radius: 14px !important;
         border: 1px solid #f48fb1 !important;
@@ -118,7 +115,6 @@ st.markdown("""
         box-shadow: 0 4px 12px rgba(244, 143, 177, 0.25) !important;
     }
 
-    /* Alt mesaj girişi */
     [data-testid="stChatInput"] {
         border-radius: 18px !important;
         border: 1.5px solid #f48fb1 !important;
@@ -152,12 +148,21 @@ def metni_sese_cevir(metin):
     finally:
         dongu.close()
 
-# --- 4. KALICI HAFIZA VE KULLANICI PROFİLİ ---
+# --- 4. ÇOKLU SOHBET VE KALICI HAFIZA YÖNETİMİ ---
+def yeni_sohbet_olustur(baslik="Yeni Sohbet 🌸", mesajlar=None):
+    return {
+        "id": str(uuid.uuid4())[:8],
+        "baslik": baslik,
+        "tarih": datetime.now().strftime("%d.%m.%Y %H:%M"),
+        "mesajlar": mesajlar if mesajlar is not None else []
+    }
+
 def hafiza_kaydet(veri):
     with open(HAFIZA_DOSYASI, "w", encoding="utf-8") as f:
         json.dump(veri, f, ensure_ascii=False, indent=2)
 
 def hafiza_yukle():
+    ilk_sohbet = yeni_sohbet_olustur()
     varsayilan = {
         "profil": [
             "Defne, 20 yaşında, Ankara'da yaşıyor.",
@@ -167,21 +172,44 @@ def hafiza_yukle():
         ],
         "ayna_kelimeleri": ["ya", "wallahi", "deli olurum"],
         "takildigi_konular": [],
-        "sohbet_gecmisi": []
+        "sohbetler": [ilk_sohbet],
+        "aktif_sohbet_id": ilk_sohbet["id"]
     }
     if os.path.exists(HAFIZA_DOSYASI):
         try:
             with open(HAFIZA_DOSYASI, "r", encoding="utf-8") as f:
                 veri = json.load(f)
                 if isinstance(veri, dict):
+                    # Eski tek sohbet yapısını otomatik yeni çoklu sohbete geçir
+                    if "sohbet_gecmisi" in veri and "sohbetler" not in veri:
+                        eski_mesajlar = veri.pop("sohbet_gecmisi", [])
+                        aktarilan = yeni_sohbet_olustur("Önceki Sohbet ✨", eski_mesajlar)
+                        veri["sohbetler"] = [aktarilan]
+                        veri["aktif_sohbet_id"] = aktarilan["id"]
+
                     for anahtar, deger in varsayilan.items():
                         if anahtar not in veri:
                             veri[anahtar] = deger
+
+                    if not veri["sohbetler"]:
+                        yeni = yeni_sohbet_olustur()
+                        veri["sohbetler"] = [yeni]
+                        veri["aktif_sohbet_id"] = yeni["id"]
+
+                    hafiza_kaydet(veri)
                     return veri
         except (json.JSONDecodeError, ValueError):
             pass
     hafiza_kaydet(varsayilan)
     return varsayilan
+
+def aktif_sohbeti_bul(veri):
+    aktif_id = veri.get("aktif_sohbet_id")
+    for s in veri["sohbetler"]:
+        if s["id"] == aktif_id:
+            return s
+    veri["aktif_sohbet_id"] = veri["sohbetler"][0]["id"]
+    return veri["sohbetler"][0]
 
 # --- 5. KADEMELİ ANLATIM VE GÜNÜN NOTU ---
 ANLAMAMA_TETIKLEYICILERI = ["anlamadım", "ne?", "bilmiyorum", "kafam karıştı", "oturmadı", "tekrar", "nasıl yani"]
@@ -217,10 +245,44 @@ if "hizli_istek" not in st.session_state:
     st.session_state.hizli_istek = None
 
 hafiza_verisi = hafiza_yukle()
+aktif_sohbet = aktif_sohbeti_bul(hafiza_verisi)
 
-# --- 6. SOL MENÜ ---
+# --- 6. SOL MENÜ (SOHBET ODALARI + AYARLAR) ---
 with st.sidebar:
-    st.markdown("### 🧚‍♀️ Pixie Kontrol Merkezi")
+    if st.button("➕ Yeni Sohbet Başlat", use_container_width=True):
+        yeni_oda = yeni_sohbet_olustur()
+        hafiza_verisi["sohbetler"].insert(0, yeni_oda)
+        hafiza_verisi["aktif_sohbet_id"] = yeni_oda["id"]
+        st.session_state.anlatim_sayaci = 0
+        st.session_state.neden_aciklamasi = {}
+        st.session_state.ses_onbellegi = {}
+        st.session_state.otomatik_ses_index = None
+        hafiza_kaydet(hafiza_verisi)
+        st.rerun()
+
+    st.markdown("### 💬 Sohbetlerim")
+    for s_idx, sohbet_item in enumerate(hafiza_verisi["sohbetler"]):
+        secili_mi = (sohbet_item["id"] == aktif_sohbet["id"])
+        etiket = f"🌸 {sohbet_item['baslik']}" if secili_mi else f"💬 {sohbet_item['baslik']}"
+        scol1, scol2 = st.columns([0.82, 0.18])
+        if scol1.button(etiket, key=f"sec_sohbet_{sohbet_item['id']}", use_container_width=True):
+            hafiza_verisi["aktif_sohbet_id"] = sohbet_item["id"]
+            st.session_state.anlatim_sayaci = 0
+            st.session_state.neden_aciklamasi = {}
+            st.session_state.ses_onbellegi = {}
+            st.session_state.otomatik_ses_index = None
+            hafiza_kaydet(hafiza_verisi)
+            st.rerun()
+        if scol2.button("🗑️", key=f"sil_sohbet_{sohbet_item['id']}"):
+            hafiza_verisi["sohbetler"].pop(s_idx)
+            if not hafiza_verisi["sohbetler"]:
+                yeni_oda = yeni_sohbet_olustur()
+                hafiza_verisi["sohbetler"] = [yeni_oda]
+            hafiza_verisi["aktif_sohbet_id"] = hafiza_verisi["sohbetler"][0]["id"]
+            hafiza_kaydet(hafiza_verisi)
+            st.rerun()
+
+    st.divider()
     ruh_hali = st.selectbox(
         "🎭 Pixie'nin Modu",
         ["⚖️ Otomatik (Duruma Göre)", "📚 Sınav & Ders Modu", "☕ Kahve & Sohbet Modu"]
@@ -248,7 +310,7 @@ with st.sidebar:
         st.success(f"📑 {len(yuklenen_dosyalar)} sabit ders notu aktif.")
 
     st.divider()
-    st.caption(f"💬 Mesaj: {len(hafiza_verisi['sohbet_gecmisi'])} | 🎯 Aşama: {st.session_state.anlatim_sayaci + 1}/4")
+    st.caption(f"💬 Bu Sohbette: {len(aktif_sohbet['mesajlar'])} mesaj | 🎯 Aşama: {st.session_state.anlatim_sayaci + 1}/4")
 
     st.header("⚠️ Hata Arşivi")
     if hafiza_verisi["takildigi_konular"]:
@@ -289,20 +351,10 @@ with st.sidebar:
                 st.session_state.silme_onayi = None
                 st.rerun()
 
-    st.divider()
-    if st.button("🗑️ Sohbet Ekranını Temizle"):
-        hafiza_verisi["sohbet_gecmisi"] = []
-        st.session_state.anlatim_sayaci = 0
-        st.session_state.neden_aciklamasi = {}
-        st.session_state.ses_onbellegi = {}
-        st.session_state.otomatik_ses_index = None
-        hafiza_kaydet(hafiza_verisi)
-        st.rerun()
-
 # --- 7. ÜST KART VE KARŞILAMA EKRANI ---
 st.markdown(f"""
     <div class="pixie-header">
-        <p class="pixie-title">🧚‍♀️ {YAPAY_ZEKA_ADI} • Kişisel Asistanın</p>
+        <p class="pixie-title">🧚‍♀️ {YAPAY_ZEKA_ADI} • {aktif_sohbet['baslik']}</p>
         <p class="pixie-subtitle">{st.session_state.gunun_notu}</p>
     </div>
 """, unsafe_allow_html=True)
@@ -310,12 +362,11 @@ st.markdown(f"""
 if sadece_dinle:
     st.info("🤫 **Sessizlik Modu Aktif:** Şu an sadece seni dinliyorum ve yazdıklarını kaydediyorum, cevap vermeyeceğim.")
 
-# Sohbet boşsa karşılama kartı ve hızlı başlangıç butonları göster
-if not hafiza_verisi["sohbet_gecmisi"]:
+if not aktif_sohbet["mesajlar"]:
     st.markdown("""
         <div class="welcome-card">
             <h3>Hoş geldin Defne! 🌸🐰</h3>
-            <p>Bugün nasıl ilerleyelim? Aşağıdaki kartlardan birine dokunabilir ya da doğrudan yazıp ses kaydı gönderebilirsin ✨</p>
+            <p>Yeni bir sayfa açtık! Aşağıdaki kartlardan birine dokunabilir ya da doğrudan yazıp ses kaydı gönderebilirsin ✨</p>
         </div>
     """, unsafe_allow_html=True)
 
@@ -347,7 +398,7 @@ def mesaji_ciz(metin_icerik):
     else:
         st.markdown(metin_icerik)
 
-for idx, mesaj in enumerate(hafiza_verisi["sohbet_gecmisi"]):
+for idx, mesaj in enumerate(aktif_sohbet["mesajlar"]):
     zaman_etiketi = mesaj.get("zaman", "")
     avatar_ikonu = "🐰" if mesaj["rol"] == "user" else "🧚‍♀️"
     with st.chat_message(mesaj["rol"], avatar=avatar_ikonu):
@@ -359,14 +410,16 @@ for idx, mesaj in enumerate(hafiza_verisi["sohbet_gecmisi"]):
             btn_col1, btn_col2 = st.columns([1, 1])
 
             with btn_col1:
-                if st.button("🔊 Sesli Dinle", key=f"ses_btn_{idx}"):
-                    if idx not in st.session_state.ses_onbellegi:
+                if st.button("🔊 Sesli Dinle", key=f"ses_btn_{aktif_sohbet['id']}_{idx}"):
+                    cache_key = f"{aktif_sohbet['id']}_{idx}"
+                    if cache_key not in st.session_state.ses_onbellegi:
                         with st.spinner("Ses hazırlanıyor... 🎵"):
-                            st.session_state.ses_onbellegi[idx] = metni_sese_cevir(mesaj["icerik"])
+                            st.session_state.ses_onbellegi[cache_key] = metni_sese_cevir(mesaj["icerik"])
 
             with btn_col2:
-                if st.button("🤔 Neden böyle düşündün?", key=f"neden_btn_{idx}"):
-                    onceki_soru = hafiza_verisi["sohbet_gecmisi"][idx - 1]["icerik"] if idx > 0 else ""
+                if st.button("🤔 Neden böyle düşündün?", key=f"neden_btn_{aktif_sohbet['id']}_{idx}"):
+                    cache_key = f"{aktif_sohbet['id']}_{idx}"
+                    onceki_soru = aktif_sohbet["mesajlar"][idx - 1]["icerik"] if idx > 0 else ""
                     aciklama_istemi = f"""
                     Az önce kullanıcıya şu cevabı verdin: "{mesaj['icerik']}"
                     Kullanıcının mesajı şuydu: "{onceki_soru}"
@@ -386,16 +439,17 @@ for idx, mesaj in enumerate(hafiza_verisi["sohbet_gecmisi"]):
                                 break
                         except Exception:
                             continue
-                    st.session_state.neden_aciklamasi[idx] = aciklama_metni
+                    st.session_state.neden_aciklamasi[cache_key] = aciklama_metni
 
-            if idx in st.session_state.ses_onbellegi and st.session_state.ses_onbellegi[idx]:
-                otomatik_cal = (st.session_state.otomatik_ses_index == idx)
-                st.audio(st.session_state.ses_onbellegi[idx], format="audio/mp3", autoplay=otomatik_cal)
+            cache_key = f"{aktif_sohbet['id']}_{idx}"
+            if cache_key in st.session_state.ses_onbellegi and st.session_state.ses_onbellegi[cache_key]:
+                otomatik_cal = (st.session_state.otomatik_ses_index == cache_key)
+                st.audio(st.session_state.ses_onbellegi[cache_key], format="audio/mp3", autoplay=otomatik_cal)
                 if otomatik_cal:
                     st.session_state.otomatik_ses_index = None
 
-            if idx in st.session_state.neden_aciklamasi:
-                st.info(f"**🧠 Pixie'nin Düşünce Arka Planı:**\n\n{st.session_state.neden_aciklamasi[idx]}")
+            if cache_key in st.session_state.neden_aciklamasi:
+                st.info(f"**🧠 Pixie'nin Düşünce Arka Planı:**\n\n{st.session_state.neden_aciklamasi[cache_key]}")
 
 # --- 9. GARANTİLİ MESAJ ÇUBUĞU ---
 girdi = None
@@ -441,7 +495,12 @@ if girdi:
     if metin:
         kayit_metni = f"{kayit_metni}\n\n{metin}".strip()
 
-    hafiza_verisi["sohbet_gecmisi"].append({"rol": "user", "icerik": kayit_metni, "zaman": simdi})
+    # İlk mesajsa sohbet başlığını otomatik olarak konuya göre adlandır
+    if not aktif_sohbet["mesajlar"]:
+        ham_baslik = metin.strip() if metin.strip() else (eklenen_dosyalar[0].name if eklenen_dosyalar else "Sesli Sohbet 🎙️")
+        aktif_sohbet["baslik"] = (ham_baslik[:26] + "...") if len(ham_baslik) > 26 else ham_baslik
+
+    aktif_sohbet["mesajlar"].append({"rol": "user", "icerik": kayit_metni, "zaman": simdi})
 
     with st.chat_message("user", avatar="🐰"):
         st.caption(simdi)
@@ -514,7 +573,7 @@ if girdi:
                 role="user" if m["rol"] == "user" else "model",
                 parts=[types.Part.from_text(text=m["icerik"])]
             )
-            for m in hafiza_verisi["sohbet_gecmisi"][-60:-1]
+            for m in aktif_sohbet["mesajlar"][-60:-1]
         ]
 
         son_parcalar = []
@@ -593,12 +652,13 @@ if girdi:
         yer_tutucu.empty()
         mesaji_ciz(son_metin)
 
-        hafiza_verisi["sohbet_gecmisi"].append({"rol": "assistant", "icerik": son_metin, "zaman": simdi})
+        aktif_sohbet["mesajlar"].append({"rol": "assistant", "icerik": son_metin, "zaman": simdi})
         hafiza_kaydet(hafiza_verisi)
 
         if otomatik_seslendir:
-            yeni_idx = len(hafiza_verisi["sohbet_gecmisi"]) - 1
-            st.session_state.ses_onbellegi[yeni_idx] = metni_sese_cevir(son_metin)
-            st.session_state.otomatik_ses_index = yeni_idx
+            yeni_idx = len(aktif_sohbet["mesajlar"]) - 1
+            cache_key = f"{aktif_sohbet['id']}_{yeni_idx}"
+            st.session_state.ses_onbellegi[cache_key] = metni_sese_cevir(son_metin)
+            st.session_state.otomatik_ses_index = cache_key
 
         st.rerun()
