@@ -222,7 +222,6 @@ def guvenilir_arastir(sorgu, profil_listesi):
     return None
 
 def live_hafiza_cikar(kayitlar, mevcut_profil):
-    """Live görüşmede 'şunu unutma / kaydet' denilen bilgileri kalıcı hafızaya işler."""
     konusma_metni = "\n".join(
         f"{'Defne' if k.get('rol') == 'user' else 'Pixie'}: {k.get('icerik', '')}"
         for k in kayitlar
@@ -253,7 +252,7 @@ def live_hafiza_cikar(kayitlar, mevcut_profil):
             continue
     return []
 
-# --- 5. GERÇEK ZAMANLI GEMINI LIVE BİLEŞENİ (DÜŞÜK GECİKMELİ & ANINDA KESMELİ) ---
+# --- 5. GERÇEK ZAMANLI GEMINI LIVE BİLEŞENİ (URL HATASI DÜZELTİLDİ) ---
 def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", ders_metni=""):
     simdi_str = tr_simdi().strftime("%d.%m.%Y %H:%M")
     selam = tr_selamla()
@@ -274,7 +273,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
     if ders_metni.strip():
         sistem_ozeti += f"\nAktif ders notları özeti:\n{ders_metni[:4000]}"
 
-    safe_api_key = json.dumps(api_key)
+    safe_api_key = json.dumps(api_key.strip())
     safe_sys_prompt = json.dumps(sistem_ozeti)
 
     live_html = f"""
@@ -429,8 +428,6 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
       let nextPlayTime = 0;
       let activeSources = [];
       let candidateIdx = 0;
-
-      // Araya girme (barge-in) sırasında eski gelen ses paketlerini çöpe atmak için sayaç
       let ignoreAudioUntilTurnComplete = false;
 
       let chatLog = [];
@@ -445,16 +442,16 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
         let html = "";
         for (const item of chatLog) {{
           if (item.rol === "user") {{
-            html += `<div class="t-user"><b>🐰 Defne:</b> ${{item.icerik}}</div>`;
+            html += '<div class="t-user"><b>🐰 Defne:</b> ' + item.icerik + '</div>';
           }} else {{
-            html += `<div class="t-ai"><b>🧚‍♀️ Pixie:</b> ${{item.icerik}}</div>`;
+            html += '<div class="t-ai"><b>🧚‍♀️ Pixie:</b> ' + item.icerik + '</div>';
           }}
         }}
         if (currentUserText.trim()) {{
-          html += `<div class="t-user"><b>🐰 Defne:</b> ${{currentUserText}}...</div>`;
+          html += '<div class="t-user"><b>🐰 Defne:</b> ' + currentUserText + '...</div>';
         }}
         if (currentAiText.trim()) {{
-          html += `<div class="t-ai"><b>🧚‍♀️ Pixie:</b> ${{currentAiText}}...</div>`;
+          html += '<div class="t-ai"><b>🧚‍♀️ Pixie:</b> ' + currentAiText + '...</div>';
         }}
         transcriptEl.innerHTML = html || "Seni dinliyorum Defne... 🌸";
         transcriptEl.scrollTop = transcriptEl.scrollHeight;
@@ -565,6 +562,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
         currentUserText = "";
         currentAiText = "";
         ignoreAudioUntilTurnComplete = false;
+
         try {{
           setStatus("🔌 Mikrofon hazırlanıyor...", "");
           if (!playCtx) {{
@@ -579,18 +577,31 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
               autoGainControl: true
             }}
           }});
-          connectWebSocket();
         }} catch (err) {{
-          setStatus("❌ Mikrofon izni gerekli: " + err.message, "");
+          setStatus("❌ Mikrofon erişim hatası: " + err.message, "");
+          return;
         }}
+
+        connectWebSocket();
       }}
 
       function connectWebSocket() {{
         isSetupDone = false;
         const candidate = LIVE_CANDIDATES[candidateIdx];
-        const url = `wss://[generativelanguage.googleapis.com/ws/google.ai.generativelanguage.$](https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.$){{candidate.version}}.GenerativeService.BidiGenerateContent?key=${{API_KEY}}`;
-        setStatus(`🔌 Bağlanıyor (${{candidate.model.split('/')[1]}})...`, "");
-        ws = new WebSocket(url);
+        const url = "wss://[generativelanguage.googleapis.com/ws/google.ai.generativelanguage](https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage)."
+                  + candidate.version
+                  + ".GenerativeService.BidiGenerateContent?key="
+                  + encodeURIComponent(API_KEY);
+
+        setStatus("🔌 Bağlanıyor (" + candidate.model.split("/")[1] + ")...", "");
+
+        try {{
+          ws = new WebSocket(url);
+        }} catch (wsErr) {{
+          cleanupMedia();
+          setStatus("❌ Bağlantı adresi hatası: " + wsErr.message, "");
+          return;
+        }}
 
         ws.onopen = () => {{
           const selectedVoice = document.getElementById("voiceSelect").value;
@@ -634,7 +645,6 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
           }}
 
           if (data.serverContent) {{
-            // Kullanıcı araya girdiğinde (barge-in) eski ses ve yarım cevabı anında çöpe at
             if (data.serverContent.interrupted) {{
               stopPlayback();
               ignoreAudioUntilTurnComplete = true;
@@ -646,7 +656,6 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
               setStatus("🎙️ Seni dinliyorum Defne...", "listening");
             }}
 
-            // Kullanıcı konuşmaya başladığı an eski ses çalmayı durdur
             if (data.serverContent.inputTranscription && data.serverContent.inputTranscription.text) {{
               if (activeSources.length > 0) {{
                 stopPlayback();
@@ -660,7 +669,6 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
               renderTranscript();
             }}
 
-            // Model yeni cevap üretmeye başladığında kilidi aç
             if (data.serverContent.outputTranscription && data.serverContent.outputTranscription.text) {{
               ignoreAudioUntilTurnComplete = false;
               if (currentUserText.trim()) {{
@@ -712,7 +720,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
             return;
           }}
           cleanupMedia();
-          const sebep = ev.reason ? ` (${{ev.reason}})` : ` (Kod: ${{ev.code}})`;
+          const sebep = ev.reason ? " (" + ev.reason + ")" : " (Kod: " + ev.code + ")";
           stopLiveUI("⚠️ Bağlantı kapandı" + sebep);
         }};
       }}
@@ -721,7 +729,6 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
         if (processor) return;
         audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         const source = audioCtx.createMediaStreamSource(mediaStream);
-        // 4096 yerine 1024 buffer: 4 kat daha düşük gecikme ve hızlı araya girme tepkisi
         processor = audioCtx.createScriptProcessor(1024, 1, 1);
 
         processor.onaudioprocess = (e) => {{
@@ -1110,7 +1117,6 @@ if st.button("LIVE_SAVE_TRIGGER", key="live_save_btn"):
                             "icerik": etiketli_icerik,
                             "zaman": simdi_kayit
                         })
-                # Canlı görüşmedeki "şunu unutma / kaydet" bilgilerini Hafıza Paneli'ne ekle
                 yeni_hafiza_notlari = live_hafiza_cikar(kayitlar, hafiza_verisi["profil"])
                 for yeni_not in yeni_hafiza_notlari:
                     if yeni_not not in hafiza_verisi["profil"]:
