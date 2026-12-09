@@ -284,7 +284,7 @@ def live_hafiza_cikar(kayitlar, mevcut_profil):
             continue
     return []
 
-# --- 5. GERÇEK ZAMANLI GEMINI LIVE BİLEŞENİ (MOBİL URL KORUMALI) ---
+# --- 5. GERÇEK ZAMANLI GEMINI LIVE BİLEŞENİ (AQ & AIzaSy DESTEKLİ) ---
 def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", ders_metni=""):
     simdi_str = tr_simdi().strftime("%d.%m.%Y %H:%M")
     selam = tr_selamla()
@@ -589,10 +589,6 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
           setStatus("❌ API anahtarı bulunamadı.", "");
           return;
         }}
-        if (API_KEY.startsWith("AQ.")) {{
-          setStatus("⚠️ Secrets içindeki anahtar 'AQ.' ile başlıyor. AI Studio'dan 'AIzaSy...' ile başlayan standart API anahtarı eklemelisin.", "");
-          return;
-        }}
         userStopped = false;
         candidateIdx = 0;
         chatLog = [];
@@ -625,16 +621,19 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
       function connectWebSocket() {{
         isSetupDone = false;
         const candidate = LIVE_CANDIDATES[candidateIdx];
-        const wsUrlObj = new URL("wss://[generativelanguage.googleapis.com/ws/google.ai.generativelanguage](https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage)." + candidate.version + ".GenerativeService.BidiGenerateContent");
-        wsUrlObj.searchParams.set("key", API_KEY);
+        const cleanKey = encodeURIComponent(API_KEY.trim());
+        const wsUrl = "wss://[generativelanguage.googleapis.com/ws/google.ai.generativelanguage](https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage)."
+                    + candidate.version
+                    + ".GenerativeService.BidiGenerateContent?key="
+                    + cleanKey;
 
         setStatus("🔌 Bağlanıyor (" + candidate.model.split("/")[1] + ")...", "");
 
         try {{
-          ws = new WebSocket(wsUrlObj.toString());
+          ws = new WebSocket(wsUrl);
         }} catch (wsErr) {{
           cleanupMedia();
-          setStatus("❌ Bağlantı adresi hatası (Anahtar başlangıcı: " + API_KEY.slice(0, 6) + "...): " + wsErr.message, "");
+          setStatus("❌ Bağlantı adresi hatası: " + wsErr.message, "");
           return;
         }}
 
