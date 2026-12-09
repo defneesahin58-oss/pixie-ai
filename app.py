@@ -6,6 +6,7 @@ import random
 import asyncio
 from datetime import datetime
 import streamlit as st
+import streamlit.components.v1 as components
 from google import genai
 from google.genai import types
 from pypdf import PdfReader
@@ -159,7 +160,404 @@ def metni_sese_cevir(metin):
     finally:
         dongu.close()
 
-# --- 4. AKILLI BAŞLIK ÜRETİCİ VE ÇOKLU SOHBET YÖNETİMİ ---
+# --- 4. GERÇEK ZAMANLI GEMINI LIVE BİLEŞENİ (EŞ ZAMANLI DİNLEME & KONUŞMA) ---
+def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""):
+    sistem_ozeti = (
+        f"Senin adın {YAPAY_ZEKA_ADI}. Defne'nin kişisel sesli asistanısın. "
+        f"Defne hakkında bildiklerin: {', '.join(profil_listesi)}. "
+        f"Takıldığı konular: {', '.join(hata_listesi) if hata_listesi else 'Yok'}. "
+        "Şu an telefonda canlı sesli görüşmedesiniz. "
+        "KURALLAR: Çok doğal, sıcak, samimi ve Türkçe konuş. Uzun maddeler veya madde işaretleri okuma; "
+        "kısa, akıcı cümlelerle sanki karşılıklı sohbet ediyormuş gibi cevap ver. "
+        "'Kuzu' kelimesini neredeyse hiç kullanma; yerine 'Defne', 'canım', 'tatlım' de veya doğrudan konuya gir."
+    )
+    if ders_metni.strip():
+        sistem_ozeti += f"\nAktif ders notları özeti:\n{ders_metni[:4000]}"
+
+    safe_api_key = json.dumps(api_key)
+    safe_sys_prompt = json.dumps(sistem_ozeti)
+
+    live_html = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+    <meta charset="utf-8">
+    <style>
+      body {{
+        margin: 0;
+        padding: 6px;
+        font-family: 'Quicksand', -apple-system, BlinkMacSystemFont, sans-serif;
+        background: transparent;
+        color: #f8e8f0;
+      }}
+      .live-box {{
+        background: linear-gradient(145deg, #1b171d 0%, #2a1a26 55%, #16261f 100%);
+        border: 1.5px solid #f48fb1;
+        border-radius: 22px;
+        padding: 18px;
+        text-align: center;
+        box-shadow: 0 8px 25px rgba(244, 143, 177, 0.22);
+      }}
+      .orb-wrap {{
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        margin: 10px 0 14px 0;
+      }}
+      .orb {{
+        width: 84px;
+        height: 84px;
+        border-radius: 50%;
+        background: radial-gradient(circle at 30% 30%, #ff9ec2, #81c784);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 36px;
+        box-shadow: 0 0 18px rgba(255, 158, 194, 0.45);
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+      }}
+      .orb.listening {{
+        animation: pulsePink 1.4s infinite;
+      }}
+      .orb.speaking {{
+        animation: pulseGreen 0.9s infinite;
+      }}
+      @keyframes pulsePink {{
+        0% {{ transform: scale(1); box-shadow: 0 0 15px rgba(255, 158, 194, 0.5); }}
+        50% {{ transform: scale(1.09); box-shadow: 0 0 32px rgba(255, 158, 194, 0.9); }}
+        100% {{ transform: scale(1); box-shadow: 0 0 15px rgba(255, 158, 194, 0.5); }}
+      }}
+      @keyframes pulseGreen {{
+        0% {{ transform: scale(1); box-shadow: 0 0 15px rgba(129, 199, 132, 0.6); }}
+        50% {{ transform: scale(1.13); box-shadow: 0 0 35px rgba(129, 199, 132, 0.95); }}
+        100% {{ transform: scale(1); box-shadow: 0 0 15px rgba(129, 199, 132, 0.6); }}
+      }}
+      .status-text {{
+        font-size: 0.95rem;
+        font-weight: 600;
+        color: #a8e6cf;
+        margin-bottom: 10px;
+      }}
+      .transcript-box {{
+        background: rgba(15, 13, 18, 0.65);
+        border: 1px solid rgba(244, 143, 177, 0.25);
+        border-radius: 14px;
+        padding: 10px 12px;
+        min-height: 44px;
+        max-height: 95px;
+        overflow-y: auto;
+        font-size: 0.88rem;
+        color: #ffd6e7;
+        margin-bottom: 12px;
+        text-align: left;
+      }}
+      .controls {{
+        display: flex;
+        gap: 8px;
+        justify-content: center;
+        flex-wrap: wrap;
+        align-items: center;
+      }}
+      select, button {{
+        border-radius: 12px;
+        padding: 9px 14px;
+        font-size: 0.9rem;
+        font-weight: 600;
+        cursor: pointer;
+        border: 1px solid #f48fb1;
+      }}
+      select {{
+        background: #241c24;
+        color: #ffd6e7;
+      }}
+      .btn-start {{
+        background: linear-gradient(135deg, #f48fb1, #81c784);
+        color: #141216;
+        border: none;
+      }}
+      .btn-stop {{
+        background: #3a1d26;
+        color: #ff9ec2;
+      }}
+      .btn-mute {{
+        background: #1f2b25;
+        color: #a8e6cf;
+      }}
+    </style>
+    </head>
+    <body>
+      <div class="live-box">
+        <div style="font-weight:700; color:#ff9ec2; font-size:1.05rem;">🧚‍♀️ Pixie Canlı Sesli Görüşme</div>
+        <div class="orb-wrap"><div id="orb" class="orb">🧚‍♀️</div></div>
+        <div id="status" class="status-text">Hazır! Başlamak için "Görüşmeyi Başlat"a dokun ✨</div>
+        <div id="transcript" class="transcript-box">Konuşmalar burada canlı görünecek... 🌸</div>
+        <div class="controls">
+          <select id="voiceSelect" title="Pixie Ses Tonu">
+            <option value="Aoede" selected>Ses: Aoede (Tatlı & Canlı)</option>
+            <option value="Kore">Ses: Kore (Sıcak & Doğal)</option>
+            <option value="Puck">Ses: Puck (Enerjik)</option>
+          </select>
+          <button id="btnStart" class="btn-start" onclick="startLive()">🎙️ Görüşmeyi Başlat</button>
+          <button id="btnMute" class="btn-mute" onclick="toggleMute()" style="display:none;">🔇 Mikrofonu Kapat</button>
+          <button id="btnStop" class="btn-stop" onclick="stopLive()" style="display:none;">⏹️ Bitir</button>
+        </div>
+      </div>
+
+      <script>
+      const API_KEY = {safe_api_key};
+      const SYSTEM_INSTRUCTION = {safe_sys_prompt};
+      const LIVE_MODELS = [
+        "models/gemini-2.0-flash-exp",
+        "models/gemini-2.5-flash-native-audio-preview-09-2025"
+      ];
+
+      let ws = null;
+      let audioCtx = null;
+      let playCtx = null;
+      let mediaStream = null;
+      let processor = null;
+      let isMuted = false;
+      let nextPlayTime = 0;
+      let activeSources = [];
+      let modelIdx = 0;
+
+      const statusEl = document.getElementById("status");
+      const transcriptEl = document.getElementById("transcript");
+      const orbEl = document.getElementById("orb");
+
+      function setStatus(msg, state) {{
+        statusEl.innerText = msg;
+        orbEl.className = "orb " + (state || "");
+      }}
+
+      function stopPlayback() {{
+        activeSources.forEach(src => {{
+          try {{ src.stop(); }} catch(e) {{}}
+        }});
+        activeSources = [];
+        if (playCtx) nextPlayTime = playCtx.currentTime;
+      }}
+
+      function playPcm24k(base64Data) {{
+        if (!playCtx) {{
+          playCtx = new (window.AudioContext || window.webkitAudioContext)({{ sampleRate: 24000 }});
+        }}
+        if (playCtx.state === "suspended") playCtx.resume();
+
+        const binary = atob(base64Data);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        const int16 = new Int16Array(bytes.buffer);
+        const float32 = new Float32Array(int16.length);
+        for (let i = 0; i < int16.length; i++) float32[i] = int16[i] / 32768.0;
+
+        const buffer = playCtx.createBuffer(1, float32.length, 24000);
+        buffer.getChannelData(0).set(float32);
+
+        const source = playCtx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(playCtx.destination);
+
+        const now = playCtx.currentTime;
+        if (nextPlayTime < now) nextPlayTime = now;
+        source.start(nextPlayTime);
+        nextPlayTime += buffer.duration;
+        activeSources.push(source);
+
+        setStatus("🧚‍♀️ Pixie konuşuyor... (Araya girebilirsin)", "speaking");
+        source.onended = () => {{
+          activeSources = activeSources.filter(s => s !== source);
+          if (activeSources.length === 0 && ws && ws.readyState === WebSocket.OPEN) {{
+            setStatus("🎙️ Seni dinliyorum Defne...", "listening");
+          }}
+        }};
+      }}
+
+      function floatTo16BitPcmBase64(float32Array) {{
+        const buffer = new ArrayBuffer(float32Array.length * 2);
+        const view = new DataView(buffer);
+        for (let i = 0; i < float32Array.length; i++) {{
+          let s = Math.max(-1, Math.min(1, float32Array[i]));
+          view.setInt16(i * 2, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+        }}
+        let binary = "";
+        const bytes = new Uint8Array(buffer);
+        for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
+        return btoa(binary);
+      }}
+
+      function downsampleTo16k(buffer, inputSampleRate) {{
+        if (inputSampleRate === 16000) return buffer;
+        const ratio = inputSampleRate / 16000;
+        const newLength = Math.round(buffer.length / ratio);
+        const result = new Float32Array(newLength);
+        let offsetResult = 0;
+        let offsetBuffer = 0;
+        while (offsetResult < result.length) {{
+          const nextOffsetBuffer = Math.round((offsetResult + 1) * ratio);
+          let accum = 0, count = 0;
+          for (let i = offsetBuffer; i < nextOffsetBuffer && i < buffer.length; i++) {{
+            accum += buffer[i];
+            count++;
+          }}
+          result[offsetResult] = accum / (count || 1);
+          offsetResult++;
+          offsetBuffer = nextOffsetBuffer;
+        }}
+        return result;
+      }}
+
+      async function startLive() {{
+        if (!API_KEY) {{
+          setStatus("❌ API anahtarı bulunamadı.", "");
+          return;
+        }}
+        try {{
+          setStatus("🔌 Bağlanıyor...", "");
+          mediaStream = await navigator.mediaDevices.getUserMedia({{
+            audio: {{
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true
+            }}
+          }});
+          connectWebSocket();
+        }} catch (err) {{
+          setStatus("❌ Mikrofon izni gerekli: " + err.message, "");
+        }}
+      }}
+
+      function connectWebSocket() {{
+        const modelName = LIVE_MODELS[modelIdx];
+        const url = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent?key=${{API_KEY}}`;
+        ws = new WebSocket(url);
+
+        ws.onopen = () => {{
+          const selectedVoice = document.getElementById("voiceSelect").value;
+          const setupMsg = {{
+            setup: {{
+              model: modelName,
+              generationConfig: {{
+                responseModalities: ["AUDIO"],
+                speechConfig: {{
+                  voiceConfig: {{
+                    prebuiltVoiceConfig: {{
+                      voiceName: selectedVoice
+                    }}
+                  }}
+                }}
+              }},
+              systemInstruction: {{
+                parts: [{{ text: SYSTEM_INSTRUCTION }}]
+              }}
+            }}
+          }};
+          ws.send(JSON.stringify(setupMsg));
+          startMicStreaming();
+          document.getElementById("btnStart").style.display = "none";
+          document.getElementById("btnMute").style.display = "inline-block";
+          document.getElementById("btnStop").style.display = "inline-block";
+          transcriptEl.innerText = "";
+          setStatus("🎙️ Bağlandı! Konuşabilirsin Defne...", "listening");
+        }};
+
+        ws.onmessage = async (event) => {{
+          let textData = event.data;
+          if (textData instanceof Blob) textData = await textData.text();
+          const data = JSON.parse(textData);
+
+          if (data.serverContent) {{
+            if (data.serverContent.interrupted) {{
+              stopPlayback();
+              setStatus("🎙️ Seni dinliyorum...", "listening");
+            }}
+            const turn = data.serverContent.modelTurn;
+            if (turn && turn.parts) {{
+              for (const part of turn.parts) {{
+                if (part.inlineData && part.inlineData.data) {{
+                  playPcm24k(part.inlineData.data);
+                }}
+                if (part.text) {{
+                  transcriptEl.innerText += part.text;
+                  transcriptEl.scrollTop = transcriptEl.scrollHeight;
+                }}
+              }}
+            }}
+          }}
+        }};
+
+        ws.onerror = () => {{
+          if (modelIdx + 1 < LIVE_MODELS.length) {{
+            modelIdx++;
+            connectWebSocket();
+          }} else {{
+            setStatus("⚠️ Bağlantı hatası oluştu, tekrar dene.", "");
+          }}
+        }};
+
+        ws.onclose = () => {{
+          stopLiveUI();
+        }};
+      }}
+
+      function startMicStreaming() {{
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const source = audioCtx.createMediaStreamSource(mediaStream);
+        processor = audioCtx.createScriptProcessor(4096, 1, 1);
+
+        processor.onaudioprocess = (e) => {{
+          if (isMuted || !ws || ws.readyState !== WebSocket.OPEN) return;
+          const inputData = e.inputBuffer.getChannelData(0);
+          const pcm16k = downsampleTo16k(inputData, audioCtx.sampleRate);
+          const base64Audio = floatTo16BitPcmBase64(pcm16k);
+          ws.send(JSON.stringify({{
+            realtimeInput: {{
+              mediaChunks: [{{
+                mimeType: "audio/pcm;rate=16000",
+                data: base64Audio
+              }}]
+            }}
+          }}));
+        }};
+
+        source.connect(processor);
+        processor.connect(audioCtx.destination);
+      }}
+
+      function toggleMute() {{
+        isMuted = !isMuted;
+        const btn = document.getElementById("btnMute");
+        if (isMuted) {{
+          btn.innerText = "🎙️ Mikrofonu Aç";
+          setStatus("🔇 Mikrofon sessize alındı", "");
+        }} else {{
+          btn.innerText = "🔇 Mikrofonu Kapat";
+          setStatus("🎙️ Seni dinliyorum Defne...", "listening");
+        }}
+      }}
+
+      function stopLiveUI() {{
+        document.getElementById("btnStart").style.display = "inline-block";
+        document.getElementById("btnMute").style.display = "none";
+        document.getElementById("btnStop").style.display = "none";
+        setStatus("Görüşme sonlandırıldı 🌸", "");
+      }}
+
+      function stopLive() {{
+        stopPlayback();
+        if (processor) {{ try {{ processor.disconnect(); }} catch(e) {{}} processor = null; }}
+        if (audioCtx) {{ try {{ audioCtx.close(); }} catch(e) {{}} audioCtx = null; }}
+        if (mediaStream) {{ mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }}
+        if (ws) {{ try {{ ws.close(); }} catch(e) {{}} ws = null; }}
+        stopLiveUI();
+      }}
+      </script>
+    </body>
+    </html>
+    """
+    components.html(live_html, height=295)
+
+# --- 5. AKILLI BAŞLIK ÜRETİCİ VE ÇOKLU SOHBET YÖNETİMİ ---
 def akilli_baslik_uret(ilk_icerik):
     temiz = ilk_icerik.strip()
     if not temiz:
@@ -247,7 +645,7 @@ def aktif_sohbeti_bul(veri):
     veri["aktif_sohbet_id"] = veri["sohbetler"][0]["id"]
     return veri["sohbetler"][0]
 
-# --- 5. KADEMELİ ANLATIM VE GÜNÜN NOTU ---
+# --- 6. KADEMELİ ANLATIM VE GÜNÜN NOTU ---
 ANLAMAMA_TETIKLEYICILERI = ["anlamadım", "ne?", "bilmiyorum", "kafam karıştı", "oturmadı", "tekrar", "nasıl yani"]
 
 STRATEJI_HARITASI = {
@@ -279,11 +677,13 @@ if "gunun_notu" not in st.session_state:
     st.session_state.gunun_notu = random.choice(GUNUN_NOTLARI)
 if "hizli_istek" not in st.session_state:
     st.session_state.hizli_istek = None
+if "live_aktif" not in st.session_state:
+    st.session_state.live_aktif = False
 
 hafiza_verisi = hafiza_yukle()
 aktif_sohbet = aktif_sohbeti_bul(hafiza_verisi)
 
-# --- 6. SOL MENÜ (SOHBET ODALARI + AYARLAR) ---
+# --- 7. SOL MENÜ (SOHBET ODALARI + AYARLAR) ---
 with st.sidebar:
     if st.button("➕ Yeni Sohbet Başlat", use_container_width=True):
         yeni_oda = yeni_sohbet_olustur()
@@ -407,11 +807,11 @@ with st.sidebar:
                 st.session_state.silme_onayi = None
                 st.rerun()
 
-# --- 7. ÜST KART VE KARŞILAMA EKRANI ---
-ust_c1, ust_c2 = st.columns(2)
+# --- 8. ÜST KONTROL ÇUBUĞU, LIVE MODU VE KARŞILAMA EKRANI ---
+ust_c1, ust_c2, ust_c3 = st.columns([0.34, 0.33, 0.33])
 with ust_c1:
-    if st.button("☰ Sohbetler & Menü", use_container_width=True):
-        st.components.v1.html("""
+    if st.button("☰ Sohbetler", use_container_width=True):
+        components.html("""
             <script>
             const doc = window.parent.document;
             const btn = doc.querySelector('[data-testid="stSidebarCollapsedControl"] button') 
@@ -421,6 +821,11 @@ with ust_c1:
             </script>
         """, height=0)
 with ust_c2:
+    live_etiket = "⏹️ Live Kapat" if st.session_state.live_aktif else "🎙️ Live Modu"
+    if st.button(live_etiket, use_container_width=True):
+        st.session_state.live_aktif = not st.session_state.live_aktif
+        st.rerun()
+with ust_c3:
     if st.button("➕ Yeni Sohbet", use_container_width=True):
         yeni_oda = yeni_sohbet_olustur()
         hafiza_verisi["sohbetler"].insert(0, yeni_oda)
@@ -433,6 +838,14 @@ with ust_c2:
         hafiza_kaydet(hafiza_verisi)
         st.rerun()
 
+if st.session_state.live_aktif:
+    canli_sohbet_paneli_ciz(
+        API_KEY,
+        hafiza_verisi["profil"],
+        hafiza_verisi["takildigi_konular"],
+        ders_metni
+    )
+
 st.markdown(f"""
     <div class="pixie-header">
         <p class="pixie-title">🧚‍♀️ {YAPAY_ZEKA_ADI} • {aktif_sohbet['baslik']}</p>
@@ -443,11 +856,11 @@ st.markdown(f"""
 if sadece_dinle:
     st.info("🤫 **Sessizlik Modu Aktif:** Şu an sadece seni dinliyorum ve yazdıklarını kaydediyorum, cevap vermeyeceğim.")
 
-if not aktif_sohbet["mesajlar"]:
+if not aktif_sohbet["mesajlar"] and not st.session_state.live_aktif:
     st.markdown("""
         <div class="welcome-card">
             <h3>Hoş geldin Defne! 🌸🐰</h3>
-            <p>Yeni bir sayfa açtık! Aşağıdaki kartlardan birine dokunabilir ya da doğrudan yazıp ses kaydı gönderebilirsin ✨</p>
+            <p>Yeni bir sayfa açtık! Üstten <b>🎙️ Live Modu</b> ile canlı konuşabilir ya da aşağıdaki kartlardan birine dokunabilirsin ✨</p>
         </div>
     """, unsafe_allow_html=True)
 
@@ -461,7 +874,7 @@ if not aktif_sohbet["mesajlar"]:
     if k4.button("✨ Günü Planla", use_container_width=True):
         st.session_state.hizli_istek = "Bugün yapmam gerekenleri kısa ve tatlı bir plana dökelim mi?"
 
-# --- 8. SOHBET AKIŞI VE MİNİ QUIZ KARTLARI ---
+# --- 9. SOHBET AKIŞI VE MİNİ QUIZ KARTLARI ---
 def mesaji_ciz(metin_icerik):
     if "[[CEVAP:" in metin_icerik and "]]" in metin_icerik:
         parcalar = metin_icerik.split("[[CEVAP:", 1)
@@ -532,7 +945,7 @@ for idx, mesaj in enumerate(aktif_sohbet["mesajlar"]):
             if cache_key in st.session_state.neden_aciklamasi:
                 st.info(f"**🧠 Pixie'nin Düşünce Arka Planı:**\n\n{st.session_state.neden_aciklamasi[cache_key]}")
 
-# --- 9. GARANTİLİ MESAJ ÇUBUĞU ---
+# --- 10. GARANTİLİ MESAJ ÇUBUĞU ---
 girdi = None
 
 try:
@@ -576,7 +989,6 @@ if girdi:
     if metin:
         kayit_metni = f"{kayit_metni}\n\n{metin}".strip()
 
-    # İlk mesajsa sohbete otomatik kısa ve anlamlı bir başlık ver
     if not aktif_sohbet["mesajlar"]:
         if metin.strip():
             aktif_sohbet["baslik"] = akilli_baslik_uret(metin.strip())
