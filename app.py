@@ -13,7 +13,7 @@ from google.genai import types
 from pypdf import PdfReader
 import edge_tts
 
-# --- 1. PIXIE'NİN KİMLİĞİ, SAAT DİLİMİ VE API ---
+# --- 1. PIXIE'NİN KİMLİĞİ, SAAT DİLİMİ VE API (v1beta AKTİF) ---
 YAPAY_ZEKA_ADI = "Pixie"
 HAFIZA_DOSYASI = "pixie_hafiza.json"
 SES_MODELI = "tr-TR-EmelNeural"
@@ -40,24 +40,24 @@ try:
 except Exception:
     API_KEY = os.getenv("GEMINI_API_KEY", "")
 
-client = genai.Client(api_key=API_KEY)
+client = genai.Client(api_key=API_KEY, http_options={"api_version": "v1beta"})
 
-@st.cache_data(ttl=3600)
-def aktif_modelleri_getir(_api_key):
+@st.cache_data(ttl=600)
+def aktif_modelleri_getir_v2(_api_key):
     tercih_sirasi = [
         "gemini-2.5-flash",
         "gemini-2.5-flash-lite",
-        "gemini-2.5-pro",
         "gemini-3-flash-preview",
         "gemini-3.1-flash-lite-preview",
+        "gemini-2.5-pro",
         "gemini-flash-latest"
     ]
     bulunanlar = []
     try:
         for m in client.models.list():
             ad = getattr(m, "name", "").replace("models/", "")
-            metotlar = getattr(m, "supported_generation_methods", []) or []
-            if "generateContent" in metotlar and "gemini" in ad and "tts" not in ad and "image" not in ad and "audio" not in ad:
+            yasakli = ("tts", "image", "audio", "embedding", "imagen", "veo", "aqa", "bison", "gecko")
+            if "gemini" in ad and not any(y in ad for y in yasakli):
                 bulunanlar.append(ad)
     except Exception:
         pass
@@ -70,7 +70,7 @@ def aktif_modelleri_getir(_api_key):
             return sonuc
     return tercih_sirasi
 
-MODELLER = aktif_modelleri_getir(API_KEY)
+MODELLER = aktif_modelleri_getir_v2(API_KEY)
 
 # --- 2. SAYFA AYARLARI VE PEMBE-YEŞİL-SİYAH ESTETİK TEMA ---
 st.set_page_config(
