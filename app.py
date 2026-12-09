@@ -40,7 +40,6 @@ try:
 except Exception:
     HAM_KEY = os.getenv("GEMINI_API_KEY", "")
 
-# Tüm görünmeyen boşluk, tırnak ve satır sonu karakterlerini temizle
 API_KEY = re.sub(r'[\s"\']+', '', str(HAM_KEY))
 
 client = genai.Client(api_key=API_KEY, http_options={"api_version": "v1beta"})
@@ -284,7 +283,7 @@ def live_hafiza_cikar(kayitlar, mevcut_profil):
             continue
     return []
 
-# --- 5. GERÇEK ZAMANLI GEMINI LIVE BİLEŞENİ (AQ & AIzaSy DESTEKLİ) ---
+# --- 5. GERÇEK ZAMANLI GEMINI LIVE BİLEŞENİ (TEMİZ URL BİRLEŞTİRME) ---
 def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", ders_metni=""):
     simdi_str = tr_simdi().strftime("%d.%m.%Y %H:%M")
     selam = tr_selamla()
@@ -622,10 +621,9 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
         isSetupDone = false;
         const candidate = LIVE_CANDIDATES[candidateIdx];
         const cleanKey = encodeURIComponent(API_KEY.trim());
-        const wsUrl = "wss://[generativelanguage.googleapis.com/ws/google.ai.generativelanguage](https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage)."
-                    + candidate.version
-                    + ".GenerativeService.BidiGenerateContent?key="
-                    + cleanKey;
+        const host = ["generativelanguage", "googleapis", "com"].join(".");
+        const path = ["ws", "google.ai.generativelanguage." + candidate.version + ".GenerativeService.BidiGenerateContent"].join("/");
+        const wsUrl = "wss://" + host + "/" + path + "?key=" + cleanKey;
 
         setStatus("🔌 Bağlanıyor (" + candidate.model.split("/")[1] + ")...", "");
 
