@@ -190,36 +190,46 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
     <head>
     <meta charset="utf-8">
     <style>
+      * {{ box-sizing: border-box; }}
       body {{
         margin: 0;
-        padding: 6px;
+        padding: 4px;
         font-family: 'Quicksand', -apple-system, BlinkMacSystemFont, sans-serif;
         background: transparent;
         color: #f8e8f0;
+        overflow: hidden;
       }}
       .live-box {{
         background: linear-gradient(145deg, #1b171d 0%, #2a1a26 55%, #16261f 100%);
         border: 1.5px solid #f48fb1;
         border-radius: 22px;
-        padding: 18px;
+        padding: 14px 16px;
         text-align: center;
         box-shadow: 0 8px 25px rgba(244, 143, 177, 0.22);
+      }}
+      .controls {{
+        display: flex;
+        gap: 8px;
+        justify-content: center;
+        flex-wrap: wrap;
+        align-items: center;
+        margin: 8px 0 10px 0;
       }}
       .orb-wrap {{
         display: flex;
         justify-content: center;
         align-items: center;
-        margin: 10px 0 14px 0;
+        margin: 6px 0 8px 0;
       }}
       .orb {{
-        width: 84px;
-        height: 84px;
+        width: 64px;
+        height: 64px;
         border-radius: 50%;
         background: radial-gradient(circle at 30% 30%, #ff9ec2, #81c784);
         display: flex;
         align-items: center;
         justify-content: center;
-        font-size: 36px;
+        font-size: 28px;
         box-shadow: 0 0 18px rgba(255, 158, 194, 0.45);
         transition: transform 0.2s ease, box-shadow 0.2s ease;
       }}
@@ -240,38 +250,30 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
         100% {{ transform: scale(1); box-shadow: 0 0 15px rgba(129, 199, 132, 0.6); }}
       }}
       .status-text {{
-        font-size: 0.95rem;
+        font-size: 0.90rem;
         font-weight: 600;
         color: #a8e6cf;
-        margin-bottom: 10px;
+        margin-bottom: 8px;
       }}
       .transcript-box {{
         background: rgba(15, 13, 18, 0.65);
         border: 1px solid rgba(244, 143, 177, 0.25);
         border-radius: 14px;
         padding: 10px 12px;
-        min-height: 54px;
-        max-height: 115px;
+        height: 110px;
+        max-height: 110px;
         overflow-y: auto;
-        font-size: 0.88rem;
+        font-size: 0.86rem;
         color: #ffd6e7;
-        margin-bottom: 12px;
         text-align: left;
         line-height: 1.45;
       }}
       .t-user {{ color: #a8e6cf; margin-bottom: 4px; }}
       .t-ai {{ color: #ffb6d1; margin-bottom: 6px; }}
-      .controls {{
-        display: flex;
-        gap: 8px;
-        justify-content: center;
-        flex-wrap: wrap;
-        align-items: center;
-      }}
       select, button {{
         border-radius: 12px;
-        padding: 9px 14px;
-        font-size: 0.9rem;
+        padding: 8px 13px;
+        font-size: 0.88rem;
         font-weight: 600;
         cursor: pointer;
         border: 1px solid #f48fb1;
@@ -286,8 +288,9 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
         border: none;
       }}
       .btn-stop {{
-        background: #3a1d26;
-        color: #ff9ec2;
+        background: #d84367;
+        color: #ffffff;
+        border: none;
       }}
       .btn-mute {{
         background: #1f2b25;
@@ -297,10 +300,9 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
     </head>
     <body>
       <div class="live-box">
-        <div style="font-weight:700; color:#ff9ec2; font-size:1.05rem;">🧚‍♀️ Pixie Canlı Sesli Görüşme</div>
+        <div style="font-weight:700; color:#ff9ec2; font-size:1.0rem;">🧚‍♀️ Pixie Canlı Sesli Görüşme</div>
         <div class="orb-wrap"><div id="orb" class="orb">🧚‍♀️</div></div>
         <div id="status" class="status-text">Hazır! Başlamak için "Görüşmeyi Başlat"a dokun ✨</div>
-        <div id="transcript" class="transcript-box">Konuşmalar burada canlı görünecek ve bitirince sohbete kaydedilecek... 🌸</div>
         <div class="controls">
           <select id="voiceSelect" title="Pixie Ses Tonu">
             <option value="Aoede" selected>Ses: Aoede (Tatlı & Canlı)</option>
@@ -308,9 +310,10 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
             <option value="Puck">Ses: Puck (Enerjik)</option>
           </select>
           <button id="btnStart" class="btn-start" onclick="startLive()">🎙️ Görüşmeyi Başlat</button>
-          <button id="btnMute" class="btn-mute" onclick="toggleMute()" style="display:none;">🔇 Mikrofonu Kapat</button>
-          <button id="btnStop" class="btn-stop" onclick="stopLive()">⏹️ Bitir ve Sohbete Kaydet</button>
+          <button id="btnMute" class="btn-mute" onclick="toggleMute()" style="display:none;">🔇 Sustur</button>
+          <button id="btnStop" class="btn-stop" onclick="stopLive()" style="display:none;">⏹️ Bitir ve Kaydet</button>
         </div>
+        <div id="transcript" class="transcript-box">Konuşmalar burada canlı görünecek ve bitirince sohbete kaydedilecek... 🌸</div>
       </div>
 
       <script>
@@ -334,7 +337,6 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
       let activeSources = [];
       let candidateIdx = 0;
 
-      // Görüşme dökümünü tutan dizi
       let chatLog = [];
       let currentUserText = "";
       let currentAiText = "";
@@ -539,7 +541,6 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
               setStatus("🎙️ Seni dinliyorum...", "listening");
             }}
 
-            // Kullanıcının konuşmasının yazıya dökümü
             if (data.serverContent.inputTranscription && data.serverContent.inputTranscription.text) {{
               if (currentAiText.trim()) {{
                 chatLog.push({{ rol: "assistant", icerik: currentAiText.trim() }});
@@ -549,7 +550,6 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
               renderTranscript();
             }}
 
-            // Pixie'nin sesli cevabının yazıya dökümü
             if (data.serverContent.outputTranscription && data.serverContent.outputTranscription.text) {{
               if (currentUserText.trim()) {{
                 chatLog.push({{ rol: "user", icerik: currentUserText.trim() }});
@@ -565,13 +565,17 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
                 if (part.inlineData && part.inlineData.data) {{
                   playPcm24k(part.inlineData.data);
                 }}
-                if (part.text) {{
-                  if (currentUserText.trim()) {{
-                    chatLog.push({{ rol: "user", icerik: currentUserText.trim() }});
-                    currentUserText = "";
+                // İngilizce iç düşünce (thought) bloklarını gizle, yalnızca gerçek konuşma metnini al
+                if (part.text && !part.thought) {{
+                  const temizParca = part.text.replace(/\*+[A-Za-z\s]+\*+/g, "").trim();
+                  if (temizParca) {{
+                    if (currentUserText.trim()) {{
+                      chatLog.push({{ rol: "user", icerik: currentUserText.trim() }});
+                      currentUserText = "";
+                    }}
+                    currentAiText += " " + temizParca;
+                    renderTranscript();
                   }}
-                  currentAiText += part.text;
-                  renderTranscript();
                 }}
               }}
             }}
@@ -629,10 +633,10 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
         isMuted = !isMuted;
         const btn = document.getElementById("btnMute");
         if (isMuted) {{
-          btn.innerText = "🎙️ Mikrofonu Aç";
+          btn.innerText = "🎙️ Sesi Aç";
           setStatus("🔇 Mikrofon sessize alındı", "");
         }} else {{
-          btn.innerText = "🔇 Mikrofonu Kapat";
+          btn.innerText = "🔇 Sustur";
           setStatus("🎙️ Seni dinliyorum Defne...", "listening");
         }}
       }}
@@ -689,7 +693,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
     </body>
     </html>
     """
-    components.html(live_html, height=320)
+    components.html(live_html, height=350)
 
 # --- 5. AKILLI BAŞLIK ÜRETİCİ VE ÇOKLU SOHBET YÖNETİMİ ---
 def akilli_baslik_uret(ilk_icerik):
@@ -972,7 +976,6 @@ with ust_c3:
         hafiza_kaydet(hafiza_verisi)
         st.rerun()
 
-# Live modundan gelen konuşma dökümünü sohbete aktaran gizli köprü
 live_dokum_json = st.text_area("LIVE_TRANSCRIPT_BRIDGE", key="live_bridge_input", label_visibility="collapsed")
 if st.button("LIVE_SAVE_TRIGGER", key="live_save_btn"):
     if live_dokum_json.strip():
@@ -1001,7 +1004,6 @@ if st.button("LIVE_SAVE_TRIGGER", key="live_save_btn"):
     st.session_state.live_aktif = False
     st.rerun()
 
-# Gizli köprü elemanlarını ekranda görünmez yap
 st.markdown("""
     <style>
     textarea[aria-label="LIVE_TRANSCRIPT_BRIDGE"] {
@@ -1010,9 +1012,6 @@ st.markdown("""
         height: 1px !important;
         width: 1px !important;
         opacity: 0 !important;
-    }
-    button:has(p:contains("LIVE_SAVE_TRIGGER")) {
-        display: none !important;
     }
     </style>
     <script>
