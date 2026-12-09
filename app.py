@@ -46,12 +46,6 @@ st.markdown("""
         padding-left: 1rem !important;
         padding-right: 1rem !important;
         max-width: 900px !important;
-        [data-testid="stSidebarCollapsedControl"] {
-        visibility: visible !important;
-        display: flex !important;
-        top: 0.75rem !important;
-        left: 0.75rem !important;
-        z-index: 999999 !important;
     }
 
     #MainMenu, footer {visibility: hidden !important;}
@@ -61,6 +55,13 @@ st.markdown("""
     [data-testid="collapsedControl"] {
         visibility: visible !important;
         color: #ff9ec2 !important;
+    }
+    [data-testid="stSidebarCollapsedControl"] {
+        visibility: visible !important;
+        display: flex !important;
+        top: 0.75rem !important;
+        left: 0.75rem !important;
+        z-index: 999999 !important;
     }
 
     .pixie-header {
@@ -158,7 +159,33 @@ def metni_sese_cevir(metin):
     finally:
         dongu.close()
 
-# --- 4. ÇOKLU SOHBET VE KALICI HAFIZA YÖNETİMİ ---
+# --- 4. AKILLI BAŞLIK ÜRETİCİ VE ÇOKLU SOHBET YÖNETİMİ ---
+def akilli_baslik_uret(ilk_icerik):
+    temiz = ilk_icerik.strip()
+    if not temiz:
+        return "Yeni Sohbet 🌸"
+    istek = f"""
+    Aşağıdaki kullanıcı mesajı için sohbet listesinde görünecek ÇOK KISA, özetleyici, Türkçe bir başlık üret.
+    Kurallar:
+    - En fazla 3-4 kelime olsun.
+    - Sonuna konuya uygun 1 adet tatlı emoji ekle.
+    - Tırnak işareti, nokta veya açıklama yazma; sadece başlığı döndür.
+    Mesaj: "{temiz[:300]}"
+    """
+    for model_adi in MODELLER:
+        try:
+            yanit = client.models.generate_content(
+                model=model_adi,
+                contents=istek
+            )
+            if yanit.text:
+                baslik = yanit.text.strip().strip('"').strip("'")
+                if baslik:
+                    return baslik[:35]
+        except Exception:
+            continue
+    return (temiz[:24] + "...") if len(temiz) > 24 else temiz
+
 def yeni_sohbet_olustur(baslik="Yeni Sohbet 🌸", mesajlar=None):
     return {
         "id": str(uuid.uuid4())[:8],
@@ -266,10 +293,11 @@ with st.sidebar:
         st.session_state.neden_aciklamasi = {}
         st.session_state.ses_onbellegi = {}
         st.session_state.otomatik_ses_index = None
+        st.session_state.silme_onayi = None
         hafiza_kaydet(hafiza_verisi)
         st.rerun()
 
-    st.markdown("### 💬 Sohbetlerim")
+    st.markdown("### 💬 Önceki Sohbetlerim")
     for s_idx, sohbet_item in enumerate(hafiza_verisi["sohbetler"]):
         secili_mi = (sohbet_item["id"] == aktif_sohbet["id"])
         etiket = f"🌸 {sohbet_item['baslik']}" if secili_mi else f"💬 {sohbet_item['baslik']}"
@@ -280,16 +308,35 @@ with st.sidebar:
             st.session_state.neden_aciklamasi = {}
             st.session_state.ses_onbellegi = {}
             st.session_state.otomatik_ses_index = None
+            st.session_state.silme_onayi = None
             hafiza_kaydet(hafiza_verisi)
             st.rerun()
-        if scol2.button("🗑️", key=f"sil_sohbet_{sohbet_item['id']}"):
-            hafiza_verisi["sohbetler"].pop(s_idx)
-            if not hafiza_verisi["sohbetler"]:
-                yeni_oda = yeni_sohbet_olustur()
-                hafiza_verisi["sohbetler"] = [yeni_oda]
-            hafiza_verisi["aktif_sohbet_id"] = hafiza_verisi["sohbetler"][0]["id"]
-            hafiza_kaydet(hafiza_verisi)
-            st.rerun()
+        if scol2.button("🗑️", key=f"sil_sohbet_btn_{sohbet_item['id']}"):
+            st.session_state.silme_onayi = ("sohbet", sohbet_item["id"])
+
+        if st.session_state.silme_onayi == ("sohbet", sohbet_item["id"]):
+            st.warning(f"**'{sohbet_item['baslik']}'** silinsin mi? Emin misin?")
+            onay_c1, onay_c2 = st.columns(2)
+            if onay_c1.button("✅ Evet, Sil", key=f"evet_sohbet_{sohbet_item['id']}", use_container_width=True):
+                hafiza_verisi["sohbetler"].pop(s_idx)
+                if not hafiza_verisi["sohbetler"]:
+                    yeni_oda = yeni_sohbet_olustur()
+                    hafiza_verisi["sohbetler"] = [yeni_oda]
+                hafiza_verisi["aktif_sohbet_id"] = hafiza_verisi["sohbetler"][0]["id"]
+                st.session_state.silme_onayi = None
+                hafiza_kaydet(hafiza_verisi)
+                st.rerun()
+            if onay_c2.button("❌ İptal", key=f"iptal_sohbet_{sohbet_item['id']}", use_container_width=True):
+                st.session_state.silme_onayi = None
+                st.rerun()
+
+    with st.expander("✏️ Aktif Sohbet Başlığını Düzenle"):
+        yeni_baslik_girdi = st.text_input("Başlık", value=aktif_sohbet["baslik"], label_visibility="collapsed")
+        if st.button("Kaydet", use_container_width=True):
+            if yeni_baslik_girdi.strip():
+                aktif_sohbet["baslik"] = yeni_baslik_girdi.strip()
+                hafiza_kaydet(hafiza_verisi)
+                st.rerun()
 
     st.divider()
     ruh_hali = st.selectbox(
@@ -382,6 +429,7 @@ with ust_c2:
         st.session_state.neden_aciklamasi = {}
         st.session_state.ses_onbellegi = {}
         st.session_state.otomatik_ses_index = None
+        st.session_state.silme_onayi = None
         hafiza_kaydet(hafiza_verisi)
         st.rerun()
 
@@ -528,9 +576,14 @@ if girdi:
     if metin:
         kayit_metni = f"{kayit_metni}\n\n{metin}".strip()
 
+    # İlk mesajsa sohbete otomatik kısa ve anlamlı bir başlık ver
     if not aktif_sohbet["mesajlar"]:
-        ham_baslik = metin.strip() if metin.strip() else (eklenen_dosyalar[0].name if eklenen_dosyalar else "Sesli Sohbet 🎙️")
-        aktif_sohbet["baslik"] = (ham_baslik[:26] + "...") if len(ham_baslik) > 26 else ham_baslik
+        if metin.strip():
+            aktif_sohbet["baslik"] = akilli_baslik_uret(metin.strip())
+        elif eklenen_dosyalar:
+            aktif_sohbet["baslik"] = f"Belge: {eklenen_dosyalar[0].name[:20]} 📎"
+        else:
+            aktif_sohbet["baslik"] = "Sesli Sohbet 🎙️"
 
     aktif_sohbet["mesajlar"].append({"rol": "user", "icerik": kayit_metni, "zaman": simdi})
 
