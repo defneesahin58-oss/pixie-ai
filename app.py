@@ -4,7 +4,8 @@ import json
 import uuid
 import random
 import asyncio
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
 import streamlit as st
 import streamlit.components.v1 as components
 from google import genai
@@ -12,11 +13,17 @@ from google.genai import types
 from pypdf import PdfReader
 import edge_tts
 
-# --- 1. PIXIE'NİN KİMLİĞİ VE API ---
+# --- 1. PIXIE'NİN KİMLİĞİ, SAAT DİLİMİ VE API ---
 YAPAY_ZEKA_ADI = "Pixie"
 HAFIZA_DOSYASI = "pixie_hafiza.json"
 SES_MODELI = "tr-TR-EmelNeural"
 MODELLER = ["gemini-3.5-flash-lite", "gemini-2.5-flash"]
+
+def tr_simdi():
+    try:
+        return datetime.now(ZoneInfo("Europe/Istanbul"))
+    except Exception:
+        return datetime.now(timezone(timedelta(hours=3)))
 
 try:
     API_KEY = st.secrets["GEMINI_API_KEY"]
@@ -306,9 +313,10 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
       <script>
       const API_KEY = {safe_api_key};
       const SYSTEM_INSTRUCTION = {safe_sys_prompt};
-      const LIVE_MODELS = [
-        "models/gemini-2.0-flash-exp",
-        "models/gemini-2.5-flash-native-audio-preview-09-2025"
+      const LIVE_CANDIDATES = [
+        {{ version: "v1beta", model: "models/gemini-2.5-flash-native-audio-preview-09-2025" }},
+        {{ version: "v1beta", model: "models/gemini-2.0-flash-live-001" }},
+        {{ version: "v1alpha", model: "models/gemini-2.0-flash-exp" }}
       ];
 
       let ws = null;
@@ -317,9 +325,11 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
       let mediaStream = null;
       let processor = null;
       let isMuted = false;
+      let isSetupDone = false;
+      let userStopped = false;
       let nextPlayTime = 0;
       let activeSources = [];
-      let modelIdx = 0;
+      let candidateIdx = 0;
 
       const statusEl = document.getElementById("status");
       const transcriptEl = document.getElementById("transcript");
@@ -412,8 +422,15 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
           setStatus("❌ API anahtarı bulunamadı.", "");
           return;
         }}
+        userStopped = false;
+        candidateIdx = 0;
         try {{
-          setStatus("🔌 Bağlanıyor...", "");
+          setStatus("🔌 Mikrofon hazırlanıyor...", "");
+          if (!playCtx) {{
+            playCtx = new (window.AudioContext || window.webkitAudioContext)({{ sampleRate: 24000 }});
+          }}
+          if (playCtx.state === "suspended") await playCtx.resume();
+
           mediaStream = await navigator.mediaDevices.getUserMedia({{
             audio: {{
               echoCancellation: true,
@@ -428,15 +445,17 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
       }}
 
       function connectWebSocket() {{
-        const modelName = LIVE_MODELS[modelIdx];
-        const url = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent?key=${{API_KEY}}`;
+        isSetupDone = false;
+        const candidate = LIVE_CANDIDATES[candidateIdx];
+        const url = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.${{candidate.version}}.GenerativeService.BidiGenerateContent?key=${{API_KEY}}`;
+        setStatus(`🔌 Bağlanıyor (${{candidate.model.split('/')[1]}})...`, "");
         ws = new WebSocket(url);
 
         ws.onopen = () => {{
           const selectedVoice = document.getElementById("voiceSelect").value;
           const setupMsg = {{
             setup: {{
-              model: modelName,
+              model: candidate.model,
               generationConfig: {{
                 responseModalities: ["AUDIO"],
                 speechConfig: {{
@@ -453,18 +472,22 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
             }}
           }};
           ws.send(JSON.stringify(setupMsg));
-          startMicStreaming();
-          document.getElementById("btnStart").style.display = "none";
-          document.getElementById("btnMute").style.display = "inline-block";
-          document.getElementById("btnStop").style.display = "inline-block";
-          transcriptEl.innerText = "";
-          setStatus("🎙️ Bağlandı! Konuşabilirsin Defne...", "listening");
         }};
 
         ws.onmessage = async (event) => {{
           let textData = event.data;
           if (textData instanceof Blob) textData = await textData.text();
           const data = JSON.parse(textData);
+
+          if (data.setupComplete && !isSetupDone) {{
+            isSetupDone = true;
+            startMicStreaming();
+            document.getElementById("btnStart").style.display = "none";
+            document.getElementById("btnMute").style.display = "inline-block";
+            document.getElementById("btnStop").style.display = "inline-block";
+            transcriptEl.innerText = "";
+            setStatus("🎙️ Bağlandı! Konuşabilirsin Defne...", "listening");
+          }}
 
           if (data.serverContent) {{
             if (data.serverContent.interrupted) {{
@@ -486,27 +509,32 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
           }}
         }};
 
-        ws.onerror = () => {{
-          if (modelIdx + 1 < LIVE_MODELS.length) {{
-            modelIdx++;
-            connectWebSocket();
-          }} else {{
-            setStatus("⚠️ Bağlantı hatası oluştu, tekrar dene.", "");
-          }}
-        }};
+        ws.onerror = () => {{}};
 
-        ws.onclose = () => {{
-          stopLiveUI();
+        ws.onclose = (ev) => {{
+          if (userStopped) {{
+            stopLiveUI("Görüşme sonlandırıldı 🌸");
+            return;
+          }}
+          if (!isSetupDone && candidateIdx + 1 < LIVE_CANDIDATES.length) {{
+            candidateIdx++;
+            connectWebSocket();
+            return;
+          }}
+          cleanupMedia();
+          const sebep = ev.reason ? ` (${{ev.reason}})` : ` (Kod: ${{ev.code}})`;
+          stopLiveUI("⚠️ Bağlantı kapandı" + sebep);
         }};
       }}
 
       function startMicStreaming() {{
+        if (processor) return;
         audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         const source = audioCtx.createMediaStreamSource(mediaStream);
         processor = audioCtx.createScriptProcessor(4096, 1, 1);
 
         processor.onaudioprocess = (e) => {{
-          if (isMuted || !ws || ws.readyState !== WebSocket.OPEN) return;
+          if (!isSetupDone || isMuted || !ws || ws.readyState !== WebSocket.OPEN) return;
           const inputData = e.inputBuffer.getChannelData(0);
           const pcm16k = downsampleTo16k(inputData, audioCtx.sampleRate);
           const base64Audio = floatTo16BitPcmBase64(pcm16k);
@@ -536,20 +564,25 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
         }}
       }}
 
-      function stopLiveUI() {{
-        document.getElementById("btnStart").style.display = "inline-block";
-        document.getElementById("btnMute").style.display = "none";
-        document.getElementById("btnStop").style.display = "none";
-        setStatus("Görüşme sonlandırıldı 🌸", "");
-      }}
-
-      function stopLive() {{
+      function cleanupMedia() {{
         stopPlayback();
         if (processor) {{ try {{ processor.disconnect(); }} catch(e) {{}} processor = null; }}
         if (audioCtx) {{ try {{ audioCtx.close(); }} catch(e) {{}} audioCtx = null; }}
         if (mediaStream) {{ mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }}
+      }}
+
+      function stopLiveUI(msg) {{
+        document.getElementById("btnStart").style.display = "inline-block";
+        document.getElementById("btnMute").style.display = "none";
+        document.getElementById("btnStop").style.display = "none";
+        setStatus(msg || "Görüşme sonlandırıldı 🌸", "");
+      }}
+
+      function stopLive() {{
+        userStopped = true;
+        cleanupMedia();
         if (ws) {{ try {{ ws.close(); }} catch(e) {{}} ws = null; }}
-        stopLiveUI();
+        stopLiveUI("Görüşme sonlandırıldı 🌸");
       }}
       </script>
     </body>
@@ -588,7 +621,7 @@ def yeni_sohbet_olustur(baslik="Yeni Sohbet 🌸", mesajlar=None):
     return {
         "id": str(uuid.uuid4())[:8],
         "baslik": baslik,
-        "tarih": datetime.now().strftime("%d.%m.%Y %H:%M"),
+        "tarih": tr_simdi().strftime("%d.%m.%Y %H:%M"),
         "mesajlar": mesajlar if mesajlar is not None else []
     }
 
@@ -968,7 +1001,7 @@ if st.session_state.hizli_istek and not girdi:
     st.session_state.hizli_istek = None
 
 if girdi:
-    simdi = datetime.now().strftime("%d.%m.%Y %H:%M")
+    simdi = tr_simdi().strftime("%d.%m.%Y %H:%M")
 
     if isinstance(girdi, str):
         metin = girdi
@@ -1035,7 +1068,7 @@ if girdi:
         mod_talimati = "OTOMATİK MODDASIN: Sohbette sıcak ve bol emojili (🌸, ✨, 🐰, 🌷), ders anlatırken ise net ama canlı emojili (📌, 💡, ✨) ol."
 
     SISTEM_TALIMATI = f"""
-    Senin adın {YAPAY_ZEKA_ADI}. Defne'ye özel tasarlanmış kişisel asistansın. Tarih/saat: {simdi}.
+    Senin adın {YAPAY_ZEKA_ADI}. Defne'ye özel tasarlanmış kişisel asistansın. Türkiye tarih/saat: {simdi}.
     {mod_talimati}
 
     1. EMOJİ VE HİTAP (ÇOK ÖNEMLİ):
