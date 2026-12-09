@@ -167,7 +167,7 @@ def metni_sese_cevir(metin):
     finally:
         dongu.close()
 
-# --- 4. GERÇEK ZAMANLI GEMINI LIVE BİLEŞENİ (EŞ ZAMANLI DİNLEME & KONUŞMA) ---
+# --- 4. GERÇEK ZAMANLI GEMINI LIVE BİLEŞENİ (TRANSKRİPT & SOHBET KAYITLI) ---
 def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""):
     sistem_ozeti = (
         f"Senin adın {YAPAY_ZEKA_ADI}. Defne'nin kişisel sesli asistanısın. "
@@ -250,14 +250,17 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
         border: 1px solid rgba(244, 143, 177, 0.25);
         border-radius: 14px;
         padding: 10px 12px;
-        min-height: 44px;
-        max-height: 95px;
+        min-height: 54px;
+        max-height: 115px;
         overflow-y: auto;
         font-size: 0.88rem;
         color: #ffd6e7;
         margin-bottom: 12px;
         text-align: left;
+        line-height: 1.45;
       }}
+      .t-user {{ color: #a8e6cf; margin-bottom: 4px; }}
+      .t-ai {{ color: #ffb6d1; margin-bottom: 6px; }}
       .controls {{
         display: flex;
         gap: 8px;
@@ -297,7 +300,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
         <div style="font-weight:700; color:#ff9ec2; font-size:1.05rem;">🧚‍♀️ Pixie Canlı Sesli Görüşme</div>
         <div class="orb-wrap"><div id="orb" class="orb">🧚‍♀️</div></div>
         <div id="status" class="status-text">Hazır! Başlamak için "Görüşmeyi Başlat"a dokun ✨</div>
-        <div id="transcript" class="transcript-box">Konuşmalar burada canlı görünecek... 🌸</div>
+        <div id="transcript" class="transcript-box">Konuşmalar burada canlı görünecek ve bitirince sohbete kaydedilecek... 🌸</div>
         <div class="controls">
           <select id="voiceSelect" title="Pixie Ses Tonu">
             <option value="Aoede" selected>Ses: Aoede (Tatlı & Canlı)</option>
@@ -306,7 +309,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
           </select>
           <button id="btnStart" class="btn-start" onclick="startLive()">🎙️ Görüşmeyi Başlat</button>
           <button id="btnMute" class="btn-mute" onclick="toggleMute()" style="display:none;">🔇 Mikrofonu Kapat</button>
-          <button id="btnStop" class="btn-stop" onclick="stopLive()" style="display:none;">⏹️ Bitir</button>
+          <button id="btnStop" class="btn-stop" onclick="stopLive()">⏹️ Bitir ve Sohbete Kaydet</button>
         </div>
       </div>
 
@@ -331,9 +334,44 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
       let activeSources = [];
       let candidateIdx = 0;
 
+      // Görüşme dökümünü tutan dizi
+      let chatLog = [];
+      let currentUserText = "";
+      let currentAiText = "";
+
       const statusEl = document.getElementById("status");
       const transcriptEl = document.getElementById("transcript");
       const orbEl = document.getElementById("orb");
+
+      function renderTranscript() {{
+        let html = "";
+        for (const item of chatLog) {{
+          if (item.rol === "user") {{
+            html += `<div class="t-user"><b>🐰 Defne:</b> ${{item.icerik}}</div>`;
+          }} else {{
+            html += `<div class="t-ai"><b>🧚‍♀️ Pixie:</b> ${{item.icerik}}</div>`;
+          }}
+        }}
+        if (currentUserText.trim()) {{
+          html += `<div class="t-user"><b>🐰 Defne:</b> ${{currentUserText}}...</div>`;
+        }}
+        if (currentAiText.trim()) {{
+          html += `<div class="t-ai"><b>🧚‍♀️ Pixie:</b> ${{currentAiText}}...</div>`;
+        }}
+        transcriptEl.innerHTML = html || "Seni dinliyorum Defne... 🌸";
+        transcriptEl.scrollTop = transcriptEl.scrollHeight;
+      }}
+
+      function flushCurrentTurns() {{
+        if (currentUserText.trim()) {{
+          chatLog.push({{ rol: "user", icerik: currentUserText.trim() }});
+          currentUserText = "";
+        }}
+        if (currentAiText.trim()) {{
+          chatLog.push({{ rol: "assistant", icerik: currentAiText.trim() }});
+          currentAiText = "";
+        }}
+      }}
 
       function setStatus(msg, state) {{
         statusEl.innerText = msg;
@@ -424,6 +462,9 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
         }}
         userStopped = false;
         candidateIdx = 0;
+        chatLog = [];
+        currentUserText = "";
+        currentAiText = "";
         try {{
           setStatus("🔌 Mikrofon hazırlanıyor...", "");
           if (!playCtx) {{
@@ -466,6 +507,8 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
                   }}
                 }}
               }},
+              inputAudioTranscription: {{}},
+              outputAudioTranscription: {{}},
               systemInstruction: {{
                 parts: [{{ text: SYSTEM_INSTRUCTION }}]
               }}
@@ -485,15 +528,37 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
             document.getElementById("btnStart").style.display = "none";
             document.getElementById("btnMute").style.display = "inline-block";
             document.getElementById("btnStop").style.display = "inline-block";
-            transcriptEl.innerText = "";
+            renderTranscript();
             setStatus("🎙️ Bağlandı! Konuşabilirsin Defne...", "listening");
           }}
 
           if (data.serverContent) {{
             if (data.serverContent.interrupted) {{
               stopPlayback();
+              flushCurrentTurns();
               setStatus("🎙️ Seni dinliyorum...", "listening");
             }}
+
+            // Kullanıcının konuşmasının yazıya dökümü
+            if (data.serverContent.inputTranscription && data.serverContent.inputTranscription.text) {{
+              if (currentAiText.trim()) {{
+                chatLog.push({{ rol: "assistant", icerik: currentAiText.trim() }});
+                currentAiText = "";
+              }}
+              currentUserText += data.serverContent.inputTranscription.text;
+              renderTranscript();
+            }}
+
+            // Pixie'nin sesli cevabının yazıya dökümü
+            if (data.serverContent.outputTranscription && data.serverContent.outputTranscription.text) {{
+              if (currentUserText.trim()) {{
+                chatLog.push({{ rol: "user", icerik: currentUserText.trim() }});
+                currentUserText = "";
+              }}
+              currentAiText += data.serverContent.outputTranscription.text;
+              renderTranscript();
+            }}
+
             const turn = data.serverContent.modelTurn;
             if (turn && turn.parts) {{
               for (const part of turn.parts) {{
@@ -501,10 +566,19 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
                   playPcm24k(part.inlineData.data);
                 }}
                 if (part.text) {{
-                  transcriptEl.innerText += part.text;
-                  transcriptEl.scrollTop = transcriptEl.scrollHeight;
+                  if (currentUserText.trim()) {{
+                    chatLog.push({{ rol: "user", icerik: currentUserText.trim() }});
+                    currentUserText = "";
+                  }}
+                  currentAiText += part.text;
+                  renderTranscript();
                 }}
               }}
+            }}
+
+            if (data.serverContent.turnComplete) {{
+              flushCurrentTurns();
+              renderTranscript();
             }}
           }}
         }};
@@ -513,7 +587,6 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
 
         ws.onclose = (ev) => {{
           if (userStopped) {{
-            stopLiveUI("Görüşme sonlandırıldı 🌸");
             return;
           }}
           if (!isSetupDone && candidateIdx + 1 < LIVE_CANDIDATES.length) {{
@@ -578,17 +651,45 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
         setStatus(msg || "Görüşme sonlandırıldı 🌸", "");
       }}
 
+      function saveTranscriptToStreamlit() {{
+        flushCurrentTurns();
+        if (chatLog.length === 0) return;
+
+        const payload = JSON.stringify(chatLog);
+        const parentDoc = window.parent.document;
+        const textareas = parentDoc.querySelectorAll("textarea");
+        for (const ta of textareas) {{
+          if (ta.getAttribute("aria-label") === "LIVE_TRANSCRIPT_BRIDGE") {{
+            const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value").set;
+            nativeSetter.call(ta, payload);
+            ta.dispatchEvent(new Event("input", {{ bubbles: true }}));
+            ta.dispatchEvent(new Event("change", {{ bubbles: true }}));
+            setTimeout(() => {{
+              const buttons = parentDoc.querySelectorAll("button");
+              for (const b of buttons) {{
+                if (b.innerText && b.innerText.includes("LIVE_SAVE_TRIGGER")) {{
+                  b.click();
+                  break;
+                }}
+              }}
+            }}, 180);
+            break;
+          }}
+        }}
+      }}
+
       function stopLive() {{
         userStopped = true;
         cleanupMedia();
         if (ws) {{ try {{ ws.close(); }} catch(e) {{}} ws = null; }}
-        stopLiveUI("Görüşme sonlandırıldı 🌸");
+        stopLiveUI("Görüşme kaydediliyor... 💾🌸");
+        saveTranscriptToStreamlit();
       }}
       </script>
     </body>
     </html>
     """
-    components.html(live_html, height=295)
+    components.html(live_html, height=320)
 
 # --- 5. AKILLI BAŞLIK ÜRETİCİ VE ÇOKLU SOHBET YÖNETİMİ ---
 def akilli_baslik_uret(ilk_icerik):
@@ -870,6 +971,59 @@ with ust_c3:
         st.session_state.silme_onayi = None
         hafiza_kaydet(hafiza_verisi)
         st.rerun()
+
+# Live modundan gelen konuşma dökümünü sohbete aktaran gizli köprü
+live_dokum_json = st.text_area("LIVE_TRANSCRIPT_BRIDGE", key="live_bridge_input", label_visibility="collapsed")
+if st.button("LIVE_SAVE_TRIGGER", key="live_save_btn"):
+    if live_dokum_json.strip():
+        try:
+            kayitlar = json.loads(live_dokum_json)
+            if isinstance(kayitlar, list) and kayitlar:
+                simdi_kayit = tr_simdi().strftime("%d.%m.%Y %H:%M")
+                ilk_kullanici_mesaji = ""
+                for item in kayitlar:
+                    rol = item.get("rol", "user")
+                    icerik = item.get("icerik", "").strip()
+                    if icerik:
+                        if rol == "user" and not ilk_kullanici_mesaji:
+                            ilk_kullanici_mesaji = icerik
+                        etiketli_icerik = f"🎙️ *(Canlı Görüşme)*\n\n{icerik}" if rol == "user" else icerik
+                        aktif_sohbet["mesajlar"].append({
+                            "rol": rol,
+                            "icerik": etiketli_icerik,
+                            "zaman": simdi_kayit
+                        })
+                if aktif_sohbet["baslik"] == "Yeni Sohbet 🌸":
+                    aktif_sohbet["baslik"] = akilli_baslik_uret(ilk_kullanici_mesaji) if ilk_kullanici_mesaji else "Canlı Görüşme 🎙️"
+                hafiza_kaydet(hafiza_verisi)
+        except Exception:
+            pass
+    st.session_state.live_aktif = False
+    st.rerun()
+
+# Gizli köprü elemanlarını ekranda görünmez yap
+st.markdown("""
+    <style>
+    textarea[aria-label="LIVE_TRANSCRIPT_BRIDGE"] {
+        position: fixed !important;
+        left: -9999px !important;
+        height: 1px !important;
+        width: 1px !important;
+        opacity: 0 !important;
+    }
+    button:has(p:contains("LIVE_SAVE_TRIGGER")) {
+        display: none !important;
+    }
+    </style>
+    <script>
+    const btns = window.parent.document.querySelectorAll('button');
+    btns.forEach(b => {
+        if (b.innerText && b.innerText.includes('LIVE_SAVE_TRIGGER')) {
+            b.style.display = 'none';
+        }
+    });
+    </script>
+""", unsafe_allow_html=True)
 
 if st.session_state.live_aktif:
     canli_sohbet_paneli_ciz(
