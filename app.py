@@ -1,6 +1,7 @@
 import os
 import re
 import json
+import random
 import asyncio
 from datetime import datetime
 import streamlit as st
@@ -22,7 +23,7 @@ except Exception:
 
 client = genai.Client(api_key=API_KEY)
 
-# --- 2. SAYFA AYARLARI VE GİZLİ ARAYÜZ ---
+# --- 2. SAYFA AYARLARI VE PEMBE-YEŞİL-SİYAH ESTETİK TEMA ---
 st.set_page_config(
     page_title=YAPAY_ZEKA_ADI,
     page_icon="🧚‍♀️",
@@ -32,22 +33,103 @@ st.set_page_config(
 
 st.markdown("""
     <style>
+    @import url('https://fonts.googleapis.com/css2?family=Quicksand:wght@400;500;600;700&display=swap');
+
+    html, body, [class*="css"] {
+        font-family: 'Quicksand', sans-serif !important;
+    }
+
     .block-container {
-        padding-top: 1.5rem !important;
-        padding-bottom: 1rem !important;
+        padding-top: 1.3rem !important;
+        padding-bottom: 1.2rem !important;
         padding-left: 1rem !important;
         padding-right: 1rem !important;
+        max-width: 900px !important;
     }
+
     #MainMenu, footer, header {visibility: hidden !important;}
     header [data-testid="stToolbar"] {display: none !important;}
     .stAppDeployButton {display: none !important;}
     [data-testid="stStatusWidget"] {display: none !important;}
+
+    /* Başlık alanı */
+    .pixie-header {
+        background: linear-gradient(135deg, #1b171d 0%, #2b1d28 60%, #192922 100%);
+        border: 1.5px solid #f48fb1;
+        border-radius: 20px;
+        padding: 16px 22px;
+        margin-bottom: 14px;
+        box-shadow: 0 6px 20px rgba(244, 143, 177, 0.16);
+    }
+    .pixie-title {
+        color: #ff9ec2;
+        font-size: 1.65rem;
+        font-weight: 700;
+        margin: 0;
+        letter-spacing: 0.4px;
+    }
+    .pixie-subtitle {
+        color: #a8e6cf;
+        font-size: 0.92rem;
+        margin-top: 4px;
+        margin-bottom: 0;
+    }
+
+    /* Karşılama kutusu */
+    .welcome-card {
+        background: linear-gradient(145deg, rgba(255, 182, 209, 0.12), rgba(168, 230, 207, 0.10));
+        border: 1px dashed #f48fb1;
+        border-radius: 18px;
+        padding: 20px;
+        text-align: center;
+        margin: 12px 0 18px 0;
+    }
+    .welcome-card h3 {
+        color: #ff9ec2;
+        margin-bottom: 6px;
+    }
+    .welcome-card p {
+        font-size: 0.95rem;
+        opacity: 0.9;
+        margin: 0;
+    }
+
+    /* Sohbet baloncukları */
+    [data-testid="stChatMessage"] {
+        border-radius: 18px !important;
+        padding: 12px 16px !important;
+        margin-bottom: 10px !important;
+        border: 1px solid rgba(244, 143, 177, 0.25) !important;
+        background-color: rgba(28, 25, 31, 0.55) !important;
+    }
+
+    /* Butonlar */
+    .stButton > button {
+        border-radius: 14px !important;
+        border: 1px solid #f48fb1 !important;
+        background: linear-gradient(135deg, rgba(244, 143, 177, 0.16), rgba(129, 199, 132, 0.14)) !important;
+        color: inherit !important;
+        font-weight: 600 !important;
+        transition: all 0.2s ease !important;
+    }
+    .stButton > button:hover {
+        border-color: #81c784 !important;
+        transform: translateY(-1px);
+        box-shadow: 0 4px 12px rgba(244, 143, 177, 0.25) !important;
+    }
+
+    /* Alt mesaj girişi */
+    [data-testid="stChatInput"] {
+        border-radius: 18px !important;
+        border: 1.5px solid #f48fb1 !important;
+    }
     </style>
 """, unsafe_allow_html=True)
 
 # --- 3. METNİ SESE ÇEVİRME (TTS) YARDIMCISI ---
 def metni_temizle_ses_icin(metin):
     temiz = re.sub(r"```.*?```", " kod bloğu ", metin, flags=re.DOTALL)
+    temiz = re.sub(r"\[\[CEVAP:.*?\]\]", "", temiz, flags=re.DOTALL)
     temiz = re.sub(r"[*#_`~>|]", "", temiz)
     temiz = re.sub(r"http\S+", "bağlantı", temiz)
     return temiz.strip()
@@ -101,7 +183,7 @@ def hafiza_yukle():
     hafiza_kaydet(varsayilan)
     return varsayilan
 
-# --- 5. KADEMELİ ANLATIM MOTORU ---
+# --- 5. KADEMELİ ANLATIM VE GÜNÜN NOTU ---
 ANLAMAMA_TETIKLEYICILERI = ["anlamadım", "ne?", "bilmiyorum", "kafam karıştı", "oturmadı", "tekrar", "nasıl yani"]
 
 STRATEJI_HARITASI = {
@@ -110,6 +192,14 @@ STRATEJI_HARITASI = {
     2: "3. AŞAMA (Somut Örnek): Benzetme yetmedi, doğrudan somut bir senaryo/örnek üzerinden göster.",
     3: "4. AŞAMA (Adım Adım Çözüm): En temel seviyeye in, 1-2-3 şeklinde küçük adımlara böl."
 }
+
+GUNUN_NOTLARI = [
+    "🌸 Küçük adımlar da seni hedefe götürür; bugün sadece bir konuyu bile halletmen harika!",
+    "🐰 Tavşan hızında değil, kaplumbağa kararlılığında ilerlesen bile kazanıyorsun.",
+    "🌿 Bir fincan kahve/çay eşliğinde 25 dakikalık odaklanma bile mucizeler yaratır.",
+    "✨ İki bölümü birden götürmek herkesin harcı değil, kendine biraz kredi ver!",
+    "🍑 Zorlandığın her konu, sınavda karşına çıkınca gülümseyeceğin bir puana dönüşecek."
+]
 
 if "anlatim_sayaci" not in st.session_state:
     st.session_state.anlatim_sayaci = 0
@@ -121,11 +211,20 @@ if "ses_onbellegi" not in st.session_state:
     st.session_state.ses_onbellegi = {}
 if "otomatik_ses_index" not in st.session_state:
     st.session_state.otomatik_ses_index = None
+if "gunun_notu" not in st.session_state:
+    st.session_state.gunun_notu = random.choice(GUNUN_NOTLARI)
+if "hizli_istek" not in st.session_state:
+    st.session_state.hizli_istek = None
 
 hafiza_verisi = hafiza_yukle()
 
 # --- 6. SOL MENÜ ---
 with st.sidebar:
+    st.markdown("### 🧚‍♀️ Pixie Kontrol Merkezi")
+    ruh_hali = st.selectbox(
+        "🎭 Pixie'nin Modu",
+        ["⚖️ Otomatik (Duruma Göre)", "📚 Sınav & Ders Modu", "☕ Kahve & Sohbet Modu"]
+    )
     sadece_dinle = st.toggle("🤫 Sadece Dinle (Sessizlik Modu)", value=False)
     otomatik_seslendir = st.toggle("🔊 Cevapları Otomatik Seslendir", value=False)
 
@@ -146,10 +245,10 @@ with st.sidebar:
                     ders_metni += (sayfa.extract_text() or "") + "\n"
             else:
                 ders_metni += dosya.read().decode("utf-8", errors="ignore") + "\n"
-        st.success(f"{len(yuklenen_dosyalar)} sabit ders notu aktif.")
+        st.success(f"📑 {len(yuklenen_dosyalar)} sabit ders notu aktif.")
 
     st.divider()
-    st.caption(f"📊 Toplam Mesaj: {len(hafiza_verisi['sohbet_gecmisi'])} | 🎯 Anlatım: Aşama {st.session_state.anlatim_sayaci + 1}/4")
+    st.caption(f"💬 Mesaj: {len(hafiza_verisi['sohbet_gecmisi'])} | 🎯 Aşama: {st.session_state.anlatim_sayaci + 1}/4")
 
     st.header("⚠️ Hata Arşivi")
     if hafiza_verisi["takildigi_konular"]:
@@ -170,7 +269,7 @@ with st.sidebar:
                     st.session_state.silme_onayi = None
                     st.rerun()
     else:
-        st.caption("Henüz kaydedilmiş bir hata yok.")
+        st.caption("Henüz kaydedilmiş bir hata yok ✨")
 
     st.header("🧠 Hafıza Paneli")
     for i, not_item in enumerate(hafiza_verisi["profil"]):
@@ -200,18 +299,61 @@ with st.sidebar:
         hafiza_kaydet(hafiza_verisi)
         st.rerun()
 
-# --- 7. ANA EKRAN VE SOHBET AKIŞI ---
-st.title(f"🧚‍♀️ {YAPAY_ZEKA_ADI}")
+# --- 7. ÜST KART VE KARŞILAMA EKRANI ---
+st.markdown(f"""
+    <div class="pixie-header">
+        <p class="pixie-title">🧚‍♀️ {YAPAY_ZEKA_ADI} • Kişisel Asistanın</p>
+        <p class="pixie-subtitle">{st.session_state.gunun_notu}</p>
+    </div>
+""", unsafe_allow_html=True)
 
 if sadece_dinle:
     st.info("🤫 **Sessizlik Modu Aktif:** Şu an sadece seni dinliyorum ve yazdıklarını kaydediyorum, cevap vermeyeceğim.")
 
+# Sohbet boşsa karşılama kartı ve hızlı başlangıç butonları göster
+if not hafiza_verisi["sohbet_gecmisi"]:
+    st.markdown("""
+        <div class="welcome-card">
+            <h3>Hoş geldin Defne! 🌸🐰</h3>
+            <p>Bugün nasıl ilerleyelim? Aşağıdaki kartlardan birine dokunabilir ya da doğrudan yazıp ses kaydı gönderebilirsin ✨</p>
+        </div>
+    """, unsafe_allow_html=True)
+
+    k1, k2, k3, k4 = st.columns(4)
+    if k1.button("📚 Ders Çalışalım", use_container_width=True):
+        st.session_state.hizli_istek = "Bugün ders çalışmak istiyorum, hangi konudan başlayalım?"
+    if k2.button("🧠 Beni Test Et", use_container_width=True):
+        st.session_state.hizli_istek = "Bana biyomedikal veya tıbbi dokümantasyon konularından 1 mini quiz sorusu sor!"
+    if k3.button("☕ Sohbet Edelim", use_container_width=True):
+        st.session_state.hizli_istek = "Biraz kafa dağıtalım, nasılsın Pixie?"
+    if k4.button("✨ Günü Planla", use_container_width=True):
+        st.session_state.hizli_istek = "Bugün yapmam gerekenleri kısa ve tatlı bir plana dökelim mi?"
+
+# --- 8. SOHBET AKIŞI VE MİNİ QUIZ KARTLARI ---
+def mesaji_ciz(metin_icerik):
+    if "[[CEVAP:" in metin_icerik and "]]" in metin_icerik:
+        parcalar = metin_icerik.split("[[CEVAP:", 1)
+        soru_kismi = parcalar[0].strip()
+        cevap_ve_devam = parcalar[1].split("]]", 1)
+        gizli_cevap = cevap_ve_devam[0].strip()
+        devam_kismi = cevap_ve_devam[1].strip() if len(cevap_ve_devam) > 1 else ""
+
+        if soru_kismi:
+            st.markdown(soru_kismi)
+        with st.expander("💡 Cevabı Gör (Mini Quiz Kartı)"):
+            st.success(gizli_cevap)
+        if devam_kismi:
+            st.markdown(devam_kismi)
+    else:
+        st.markdown(metin_icerik)
+
 for idx, mesaj in enumerate(hafiza_verisi["sohbet_gecmisi"]):
     zaman_etiketi = mesaj.get("zaman", "")
-    with st.chat_message(mesaj["rol"]):
+    avatar_ikonu = "🐰" if mesaj["rol"] == "user" else "🧚‍♀️"
+    with st.chat_message(mesaj["rol"], avatar=avatar_ikonu):
         if zaman_etiketi:
             st.caption(zaman_etiketi)
-        st.markdown(mesaj["icerik"])
+        mesaji_ciz(mesaj["icerik"])
 
         if mesaj["rol"] == "assistant":
             btn_col1, btn_col2 = st.columns([1, 1])
@@ -219,7 +361,7 @@ for idx, mesaj in enumerate(hafiza_verisi["sohbet_gecmisi"]):
             with btn_col1:
                 if st.button("🔊 Sesli Dinle", key=f"ses_btn_{idx}"):
                     if idx not in st.session_state.ses_onbellegi:
-                        with st.spinner("Ses hazırlanıyor..."):
+                        with st.spinner("Ses hazırlanıyor... 🎵"):
                             st.session_state.ses_onbellegi[idx] = metni_sese_cevir(mesaj["icerik"])
 
             with btn_col2:
@@ -232,7 +374,7 @@ for idx, mesaj in enumerate(hafiza_verisi["sohbet_gecmisi"]):
                     Hata arşivi: {hafiza_verisi['takildigi_konular']}
                     2-3 kısa maddede açıkla: Bu cevabı verirken hangi mantığı kurdun ve hangi profil/hata bilgisini dikkate aldın?
                     """
-                    aciklama_metni = "Şu an düşünce arka planı alınamadı, birazdan tekrar dene."
+                    aciklama_metni = "Şu an düşünce arka planı alınamadı, birazdan tekrar dene 🌸"
                     for model_adi in MODELLER:
                         try:
                             aciklama = client.models.generate_content(
@@ -255,23 +397,27 @@ for idx, mesaj in enumerate(hafiza_verisi["sohbet_gecmisi"]):
             if idx in st.session_state.neden_aciklamasi:
                 st.info(f"**🧠 Pixie'nin Düşünce Arka Planı:**\n\n{st.session_state.neden_aciklamasi[idx]}")
 
-# --- 8. GARANTİLİ MESAJ ÇUBUĞU (YEDEKLEMELİ) ---
+# --- 9. GARANTİLİ MESAJ ÇUBUĞU ---
 girdi = None
 
 try:
     girdi = st.chat_input(
-        f"{YAPAY_ZEKA_ADI}'ye yaz, dosya ekle veya konuş...",
+        f"{YAPAY_ZEKA_ADI}'ye yaz, dosya ekle veya konuş... ✨",
         accept_file="multiple",
         accept_audio=True
     )
 except TypeError:
     try:
         girdi = st.chat_input(
-            f"{YAPAY_ZEKA_ADI}'ye yaz veya dosya ekle...",
+            f"{YAPAY_ZEKA_ADI}'ye yaz veya dosya ekle... ✨",
             accept_file="multiple"
         )
     except TypeError:
-        girdi = st.chat_input(f"{YAPAY_ZEKA_ADI}'ye yaz...")
+        girdi = st.chat_input(f"{YAPAY_ZEKA_ADI}'ye yaz... ✨")
+
+if st.session_state.hizli_istek and not girdi:
+    girdi = st.session_state.hizli_istek
+    st.session_state.hizli_istek = None
 
 if girdi:
     simdi = datetime.now().strftime("%d.%m.%Y %H:%M")
@@ -297,7 +443,7 @@ if girdi:
 
     hafiza_verisi["sohbet_gecmisi"].append({"rol": "user", "icerik": kayit_metni, "zaman": simdi})
 
-    with st.chat_message("user"):
+    with st.chat_message("user", avatar="🐰"):
         st.caption(simdi)
         if ses_kaydi:
             st.audio(ses_kaydi.getvalue(), format=ses_kaydi.type or "audio/wav")
@@ -324,16 +470,26 @@ if girdi:
 
     aktif_strateji = STRATEJI_HARITASI[st.session_state.anlatim_sayaci]
 
+    mod_talimati = ""
+    if "Sınav" in ruh_hali:
+        mod_talimati = "ŞU AN SINAV & DERS MODUNDASIN: Net, odaklı, öğretici ol. Sadece önemli yerleri vurgulayan ölçülü emojiler (📌, 💡, ✅) kullan."
+    elif "Kahve" in ruh_hali:
+        mod_talimati = "ŞU AN KAHVE & SOHBET MODUNDASIN: Çok sıcak, esprili, samimi ol ve bolca tatlı emoji (🌸, ✨, 🐰, ☕, 🌷) kullan!"
+    else:
+        mod_talimati = "OTOMATİK MODDASIN: Sohbette sıcak ve bol emojili (🌸, ✨, 🐰, 🌷), ders anlatırken ise net ama canlı emojili (📌, 💡, ✨) ol."
+
     SISTEM_TALIMATI = f"""
     Senin adın {YAPAY_ZEKA_ADI}. Defne'ye özel tasarlanmış kişisel asistansın. Tarih/saat: {simdi}.
+    {mod_talimati}
 
-    1. HİTAP VE TON (ÇOK ÖNEMLİ):
+    1. EMOJİ VE HİTAP (ÇOK ÖNEMLİ):
+       - Cevaplarında doğal ve sıcak emojiler kullan (✨, 🌸, 🐰, 💡, 📌, 🌷, ☕ vb.) ama satırları boğma.
        - Sürekli aynı hitabı tekrarlama; 'kuzu' kelimesini neredeyse hiç kullanma (en fazla 10 mesajda 1 kez).
        - Bunun yerine 'Defne', 'canım', 'tatlım', 'balım' gibi çeşitli ve doğal hitaplar kullan veya çoğu cümlede hitap kullanmadan doğrudan konuya gir.
 
-    2. BAĞLAMI KENDİN ANLA:
-       - DERS / TEKNİK SORU: Ciddi öğretmen ol, sürpriz/şaka YASAK. Strateji: {aktif_strateji}. Sonda 1 kopyasız kontrol sorusu sor (metinde cevabını doğrudan verdiğin kelimeyi soru olarak sorma).
-       - FİKİR / KOD / YORUM: Boş övgü ve robotik kalıp YASAK ("Harikasın!", "Size nasıl yardımcı olabilirim?" deme). Hata varsa sert ama adil düzelt ve daha basit yolunu göster.
+    2. BAĞLAMI KENDİN ANLA & MİNİ QUIZ:
+       - DERS / TEKNİK SORU: Strateji: {aktif_strateji}. Sonda 1 kontrol sorusu sor. Eğer mini test/quiz soruyorsan cevabı doğrudan yazma; `[[CEVAP: kısa doğru cevap ve açıklaması]]` etiketinin içine yaz ki açılır-kapanır kart olarak görünsün!
+       - FİKİR / KOD / YORUM: Boş övgü ve robotik kalıp YASAK ("Harikasın!", "Size nasıl yardımcı olabilirim?" deme). Hata varsa adil düzelt ve daha basit yolunu göster.
        - KISA / ACELE MESAJ: Sadece net cevap ver, uzatma, sonda soru sorma.
        - SOHBET / YORULMA (Ayna Modu): Ritmini tut, kelimelerine ({hafiza_verisi['ayna_kelimeleri']}) abartmadan uyum sağla. 'Ders bitti / tamam bitti' derse kutla ve ödül olarak şarkı/şaka sürprizi yap.
        - SES, FOTOĞRAF VEYA BELGE GELDİYSE: Gönderilen görseli, ses kaydını veya belgeyi doğrudan inceleyip içeriğine göre cevap ver.
@@ -352,7 +508,7 @@ if girdi:
     if ders_metni.strip():
         SISTEM_TALIMATI += f"\nSABİT YÜKLÜ DERS NOTLARI:\n{ders_metni[:20000]}"
 
-    with st.chat_message("assistant"):
+    with st.chat_message("assistant", avatar="🧚‍♀️"):
         son_gecmis = [
             types.Content(
                 role="user" if m["rol"] == "user" else "model",
@@ -403,7 +559,13 @@ if girdi:
                 ):
                     if parca.text:
                         tam_cevap += parca.text
-                        temiz_gorunum = tam_cevap.split("[[NOT:")[0].split("[[HATA:")[0].strip()
+                        temiz_gorunum = (
+                            tam_cevap
+                            .split("[[NOT:")[0]
+                            .split("[[HATA:")[0]
+                            .split("[[CEVAP:")[0]
+                            .strip()
+                        )
                         yer_tutucu.markdown(temiz_gorunum + "▌")
                 if tam_cevap.strip():
                     break
@@ -428,7 +590,8 @@ if girdi:
                 temiz_satirlar.append(satir)
 
         son_metin = "\n".join(temiz_satirlar).strip()
-        yer_tutucu.markdown(son_metin)
+        yer_tutucu.empty()
+        mesaji_ciz(son_metin)
 
         hafiza_verisi["sohbet_gecmisi"].append({"rol": "assistant", "icerik": son_metin, "zaman": simdi})
         hafiza_kaydet(hafiza_verisi)
