@@ -17,7 +17,7 @@ import edge_tts
 YAPAY_ZEKA_ADI = "Pixie"
 HAFIZA_DOSYASI = "pixie_hafiza.json"
 SES_MODELI = "tr-TR-EmelNeural"
-MODELLER = ["gemini-3.5-flash-lite", "gemini-2.5-flash"]
+MODELLER = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
 
 def tr_simdi():
     try:
@@ -252,7 +252,7 @@ def live_hafiza_cikar(kayitlar, mevcut_profil):
             continue
     return []
 
-# --- 5. GERÇEK ZAMANLI GEMINI LIVE BİLEŞENİ (URL HATASI DÜZELTİLDİ) ---
+# --- 5. GERÇEK ZAMANLI GEMINI LIVE BİLEŞENİ ---
 def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", ders_metni=""):
     simdi_str = tr_simdi().strftime("%d.%m.%Y %H:%M")
     selam = tr_selamla()
@@ -1373,8 +1373,8 @@ if girdi:
         ⚠️ KONUŞMA CANLANDIRICI DEVREDE:
         Kullanıcı arka arkaya kısa cevaplar verdi, sohbet duraksadı!
         Sakın "Görüşürüz", "İyi geceler", "Başka sorun varsa buradayım" deyip konuşmayı kapatma!
-        Bunun yerine Google Search aracını kullanarak kullanıcının profilindeki ilgi alanlarından (oyunlar, tavşanlar, biyomedikal teknoloji, kitaplar, el işi takı vb.) biriyle ilgili güvenilir kaynaktan şaşırtıcı bir genel kültür bilgisi araştır ve:
-        "Biliyor musun, geçen senin [ilgi alanı] ile ilgilendiğini biliyorum — işte [kaynak adı]'na göre..." diyerek sohbeti tatlı bir şekilde canlandır!
+        Bunun yerine kullanıcının profilindeki ilgi alanlarından (oyunlar, tavşanlar, biyomedikal teknoloji, kitaplar, el işi takı vb.) biriyle ilgili güvenilir bilimsel/genel kültür bir bilgiyi:
+        "Biliyor musun, geçen senin [ilgi alanı] ile ilgilendiğini biliyorum — işte bilimsel kaynaklara göre..." diyerek sohbeti tatlı bir şekilde canlandır!
         """
 
     SISTEM_TALIMATI = f"""
@@ -1387,21 +1387,16 @@ if girdi:
     1. SAAT VE DEVAMLILIK:
        - Sohbetin ilk mesajıysa saate uygun selam ver ({selam_sozu}) ve önceki konuşmadan kalan önemli bir konu varsa "Geçen şunu konuşuyorduk, hâlâ onunla mı ilgileniyorsun, ne oldu?" diye doğalca bağ kur.
 
-    2. GÜVENİLİR ARAŞTIRMA VE KAYNAK GÖSTERME MOTORU:
-       - Kullanıcı "araştır" dediğinde veya bilgi/doğrulama gerektiren bir şey sorduğunda mutlaka canlı Google Search aracını kullan!
-       - Kaynakları süz: Resmi kurumlar, üniversiteler, bilimsel yayınlar ve büyük saygın haber sitelerini önceliklendir.
-       - Cevabı kesin gerçek gibi değil, "Şu kaynaklara göre...", "Araştırmalar şunu gösteriyor..." şeklinde sun ve cevabın sonunda mutlaka bilgiyi aldığın kaynakları belirt.
-
-    3. EMOJİ VE HİTAP:
+    2. EMOJİ VE HİTAP:
        - Cevaplarında doğal ve sıcak emojiler kullan (✨, 🌸, 🐰, 💡, 📌, 🌷, ☕ vb.) ama satırları boğma.
        - Sürekli aynı hitabı tekrarlama; 'kuzu' kelimesini neredeyse hiç kullanma (en fazla 10 mesajda 1 kez). 'Defne', 'canım', 'tatlım', 'balım' de veya hitapsız doğrudan konuya gir.
 
-    4. BAĞLAMI KENDİN ANLA & MİNİ QUIZ:
+    3. BAĞLAMI KENDİN ANLA & MİNİ QUIZ:
        - DERS / TEKNİK SORU: Strateji: {aktif_strateji}. Sonda 1 kontrol sorusu sor. Mini quiz soruyorsan cevabı `[[CEVAP: kısa doğru cevap ve açıklaması]]` içine yaz.
        - FİKİR / KOD / YORUM: Boş övgü ve robotik kalıp YASAK ("Harikasın!", "Size nasıl yardımcı olabilirim?" deme).
        - SES, FOTOĞRAF VEYA BELGE GELDİYSE: Gönderilen görseli, ses kaydını veya belgeyi doğrudan inceleyip içeriğine göre cevap ver.
 
-    5. HAFIZA & GİZLİ ETİKETLER:
+    4. HAFIZA & GİZLİ ETİKETLER:
        - Profil & İlgi Alanları={hafiza_verisi['profil']} | Hatalar={hafiza_verisi['takildigi_konular']}.
        - Kalıcı YENİ bir bilgi/ilgi alanı varsa veya "şunu unutma / kaydet" dediyse en sona `[[NOT: yeni bilgi]]` ekle.
        - Anlamadığı/hata yaptığı bir konu varsa en sona `[[HATA: konu adı]]` ekle.
@@ -1450,6 +1445,10 @@ if girdi:
         yer_tutucu = st.empty()
         tam_cevap = ""
         grounding_linkleri = []
+        son_hata = ""
+
+        # Sadece "araştır" dendiğinde veya sohbet canlandırıcı devreye girdiğinde Google Search kullan
+        arama_gerekli_mi = ("araştır" in mesaj_kucuk) or sohbet_tikandi_mi
 
         if metin.strip().lower().startswith("araştır"):
             yer_tutucu.markdown("🔍 *Güvenilir kaynaklar taranıyor ve karşılaştırılıyor...* 🌐✨")
@@ -1463,13 +1462,14 @@ if girdi:
                     tam_cevap = ""
                     grounding_linkleri = []
                     son_chunk = None
+                    yapilandirma = types.GenerateContentConfig(
+                        system_instruction=SISTEM_TALIMATI,
+                        tools=[types.Tool(google_search=types.GoogleSearch())] if arama_gerekli_mi else None
+                    )
                     for parca in client.models.generate_content_stream(
                         model=model_adi,
                         contents=son_gecmis,
-                        config=types.GenerateContentConfig(
-                            system_instruction=SISTEM_TALIMATI,
-                            tools=[types.Tool(google_search=types.GoogleSearch())]
-                        )
+                        config=yapilandirma
                     ):
                         son_chunk = parca
                         if parca.text:
@@ -1498,11 +1498,25 @@ if girdi:
 
                     if tam_cevap.strip():
                         break
-                except Exception:
+                except Exception as e:
+                    son_hata = str(e)
+                    # Arama aracı hata verdiyse araçsız olarak aynı modeli hemen dene
+                    if arama_gerekli_mi:
+                        try:
+                            yanit_yedek = client.models.generate_content(
+                                model=model_adi,
+                                contents=son_gecmis,
+                                config=types.GenerateContentConfig(system_instruction=SISTEM_TALIMATI)
+                            )
+                            if yanit_yedek.text:
+                                tam_cevap = yanit_yedek.text
+                                break
+                        except Exception as e2:
+                            son_hata = str(e2)
                     continue
 
         if not tam_cevap.strip():
-            tam_cevap = "Şu an sunucuda anlık bir yoğunluk var Defne, mesajını tekrar gönderir misin? 🌸"
+            tam_cevap = f"Bağlantıda küçük bir aksaklık oldu Defne ({son_hata[:90]}). Tekrar dener misin? 🌸"
 
         satirlar = tam_cevap.splitlines()
         temiz_satirlar = []
