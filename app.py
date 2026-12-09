@@ -48,29 +48,33 @@ st.markdown("""
         max-width: 900px !important;
     }
 
-    #MainMenu, footer, header {visibility: hidden !important;}
-    header [data-testid="stToolbar"] {display: none !important;}
+    #MainMenu, footer {visibility: hidden !important;}
+    [data-testid="stToolbar"] {visibility: hidden !important;}
     .stAppDeployButton {display: none !important;}
     [data-testid="stStatusWidget"] {display: none !important;}
+    [data-testid="collapsedControl"] {
+        visibility: visible !important;
+        color: #ff9ec2 !important;
+    }
 
     .pixie-header {
         background: linear-gradient(135deg, #1b171d 0%, #2b1d28 60%, #192922 100%);
         border: 1.5px solid #f48fb1;
         border-radius: 20px;
         padding: 16px 22px;
-        margin-bottom: 14px;
+        margin-bottom: 12px;
         box-shadow: 0 6px 20px rgba(244, 143, 177, 0.16);
     }
     .pixie-title {
         color: #ff9ec2;
-        font-size: 1.65rem;
+        font-size: 1.55rem;
         font-weight: 700;
         margin: 0;
         letter-spacing: 0.4px;
     }
     .pixie-subtitle {
         color: #a8e6cf;
-        font-size: 0.92rem;
+        font-size: 0.90rem;
         margin-top: 4px;
         margin-bottom: 0;
     }
@@ -180,7 +184,6 @@ def hafiza_yukle():
             with open(HAFIZA_DOSYASI, "r", encoding="utf-8") as f:
                 veri = json.load(f)
                 if isinstance(veri, dict):
-                    # Eski tek sohbet yapısını otomatik yeni çoklu sohbete geçir
                     if "sohbet_gecmisi" in veri and "sohbetler" not in veri:
                         eski_mesajlar = veri.pop("sohbet_gecmisi", [])
                         aktarilan = yeni_sohbet_olustur("Önceki Sohbet ✨", eski_mesajlar)
@@ -352,6 +355,19 @@ with st.sidebar:
                 st.rerun()
 
 # --- 7. ÜST KART VE KARŞILAMA EKRANI ---
+ust_c1, ust_c2 = st.columns([0.65, 0.35])
+with ust_c2:
+    if st.button("➕ Yeni Sohbet", use_container_width=True):
+        yeni_oda = yeni_sohbet_olustur()
+        hafiza_verisi["sohbetler"].insert(0, yeni_oda)
+        hafiza_verisi["aktif_sohbet_id"] = yeni_oda["id"]
+        st.session_state.anlatim_sayaci = 0
+        st.session_state.neden_aciklamasi = {}
+        st.session_state.ses_onbellegi = {}
+        st.session_state.otomatik_ses_index = None
+        hafiza_kaydet(hafiza_verisi)
+        st.rerun()
+
 st.markdown(f"""
     <div class="pixie-header">
         <p class="pixie-title">🧚‍♀️ {YAPAY_ZEKA_ADI} • {aktif_sohbet['baslik']}</p>
@@ -495,7 +511,6 @@ if girdi:
     if metin:
         kayit_metni = f"{kayit_metni}\n\n{metin}".strip()
 
-    # İlk mesajsa sohbet başlığını otomatik olarak konuya göre adlandır
     if not aktif_sohbet["mesajlar"]:
         ham_baslik = metin.strip() if metin.strip() else (eklenen_dosyalar[0].name if eklenen_dosyalar else "Sesli Sohbet 🎙️")
         aktif_sohbet["baslik"] = (ham_baslik[:26] + "...") if len(ham_baslik) > 26 else ham_baslik
