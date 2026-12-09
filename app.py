@@ -17,7 +17,6 @@ import edge_tts
 YAPAY_ZEKA_ADI = "Pixie"
 HAFIZA_DOSYASI = "pixie_hafiza.json"
 SES_MODELI = "tr-TR-EmelNeural"
-MODELLER = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
 
 def tr_simdi():
     try:
@@ -42,6 +41,36 @@ except Exception:
     API_KEY = os.getenv("GEMINI_API_KEY", "")
 
 client = genai.Client(api_key=API_KEY)
+
+@st.cache_data(ttl=3600)
+def aktif_modelleri_getir(_api_key):
+    tercih_sirasi = [
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.5-pro",
+        "gemini-3-flash-preview",
+        "gemini-3.1-flash-lite-preview",
+        "gemini-flash-latest"
+    ]
+    bulunanlar = []
+    try:
+        for m in client.models.list():
+            ad = getattr(m, "name", "").replace("models/", "")
+            metotlar = getattr(m, "supported_generation_methods", []) or []
+            if "generateContent" in metotlar and "gemini" in ad and "tts" not in ad and "image" not in ad and "audio" not in ad:
+                bulunanlar.append(ad)
+    except Exception:
+        pass
+
+    if bulunanlar:
+        sirali = [m for m in tercih_sirasi if m in bulunanlar]
+        digerleri = [m for m in bulunanlar if m not in sirali and "flash" in m]
+        sonuc = sirali + digerleri
+        if sonuc:
+            return sonuc
+    return tercih_sirasi
+
+MODELLER = aktif_modelleri_getir(API_KEY)
 
 # --- 2. SAYFA AYARLARI VE PEMBE-YEŞİL-SİYAH ESTETİK TEMA ---
 st.set_page_config(
@@ -413,7 +442,6 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
       const SYSTEM_INSTRUCTION = {safe_sys_prompt};
       const LIVE_CANDIDATES = [
         {{ version: "v1beta", model: "models/gemini-2.5-flash-native-audio-preview-09-2025", useSearch: true }},
-        {{ version: "v1beta", model: "models/gemini-2.0-flash-live-001", useSearch: true }},
         {{ version: "v1beta", model: "models/gemini-2.5-flash-native-audio-preview-09-2025", useSearch: false }}
       ];
 
@@ -1025,7 +1053,7 @@ with st.sidebar:
         st.success(f"📑 {len(yuklenen_dosyalar)} sabit ders notu aktif.")
 
     st.divider()
-    st.caption(f"💬 Bu Sohbette: {len(aktif_sohbet['mesajlar'])} mesaj | 🎯 Aşama: {st.session_state.anlatim_sayaci + 1}/4")
+    st.caption(f"💬 Bu Sohbette: {len(aktif_sohbet['mesajlar'])} mesaj | 🤖 Aktif Motor: {MODELLER[0]}")
 
     st.header("⚠️ Hata Arşivi")
     if hafiza_verisi["takildigi_konular"]:
@@ -1447,7 +1475,6 @@ if girdi:
         grounding_linkleri = []
         son_hata = ""
 
-        # Sadece "araştır" dendiğinde veya sohbet canlandırıcı devreye girdiğinde Google Search kullan
         arama_gerekli_mi = ("araştır" in mesaj_kucuk) or sohbet_tikandi_mi
 
         if metin.strip().lower().startswith("araştır"):
@@ -1500,7 +1527,6 @@ if girdi:
                         break
                 except Exception as e:
                     son_hata = str(e)
-                    # Arama aracı hata verdiyse araçsız olarak aynı modeli hemen dene
                     if arama_gerekli_mi:
                         try:
                             yanit_yedek = client.models.generate_content(
@@ -1516,7 +1542,7 @@ if girdi:
                     continue
 
         if not tam_cevap.strip():
-            tam_cevap = f"Bağlantıda küçük bir aksaklık oldu Defne ({son_hata[:90]}). Tekrar dener misin? 🌸"
+            tam_cevap = f"Bağlantıda küçük bir aksaklık oldu Defne ({son_hata[:120]}). Tekrar dener misin? 🌸"
 
         satirlar = tam_cevap.splitlines()
         temiz_satirlar = []
