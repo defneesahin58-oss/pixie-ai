@@ -178,9 +178,8 @@ def metni_sese_cevir(metin):
     finally:
         dongu.close()
 
-# --- 4. ORTAK ARAŞTIRMA & KAYNAK SÜZME MOTORU ---
+# --- 4. ORTAK ARAŞTIRMA & HAFIZA ÇIKARIM MOTORU ---
 def guvenilir_arastir(sorgu, profil_listesi):
-    """Canlı Google Search kullanarak güvenilir kaynakları tarar ve kaynaklı özet döner."""
     arastirma_istemi = f"""
     Kullanıcının araştırma isteği / konusu: "{sorgu}"
     Kullanıcı profili ve ilgi alanları: {profil_listesi}
@@ -203,7 +202,6 @@ def guvenilir_arastir(sorgu, profil_listesi):
             )
             if yanit.text:
                 sonuc = yanit.text.strip()
-                # Grounding metadata içinden gerçek URL'leri de ekle
                 kaynak_linkleri = []
                 try:
                     if yanit.candidates and yanit.candidates[0].grounding_metadata:
@@ -223,7 +221,39 @@ def guvenilir_arastir(sorgu, profil_listesi):
             continue
     return None
 
-# --- 5. GERÇEK ZAMANLI GEMINI LIVE BİLEŞENİ (CANLI ARAMA + TRANSKRİPT) ---
+def live_hafiza_cikar(kayitlar, mevcut_profil):
+    """Live görüşmede 'şunu unutma / kaydet' denilen bilgileri kalıcı hafızaya işler."""
+    konusma_metni = "\n".join(
+        f"{'Defne' if k.get('rol') == 'user' else 'Pixie'}: {k.get('icerik', '')}"
+        for k in kayitlar
+    )
+    if not konusma_metni.strip():
+        return []
+    istek = f"""
+    Aşağıdaki canlı sesli görüşme dökümünü incele.
+    Mevcut kayıtlı profil bilgileri: {mevcut_profil}
+
+    Görev:
+    - Defne bu konuşmada "şunu unutma", "bunu kaydet", "aklında tut" dediyse VEYA kendisiyle ilgili kalıcı yeni bir bilgi/tercih/plan paylaştıysa bunları kısa, net cümleler halinde JSON listesi olarak çıkar.
+    - Zaten mevcut profilde olan bilgileri tekrar yazma.
+    - Yeni bilgi yoksa sadece [] döndür. Başka hiçbir açıklama yazma.
+
+    Görüşme Dökümü:
+    {konusma_metni[:6000]}
+    """
+    for model_adi in MODELLER:
+        try:
+            yanit = client.models.generate_content(model=model_adi, contents=istek)
+            if yanit.text:
+                ham = yanit.text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+                liste = json.loads(ham)
+                if isinstance(liste, list):
+                    return [str(x).strip() for x in liste if str(x).strip()]
+        except Exception:
+            continue
+    return []
+
+# --- 5. GERÇEK ZAMANLI GEMINI LIVE BİLEŞENİ (DÜŞÜK GECİKMELİ & ANINDA KESMELİ) ---
 def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", ders_metni=""):
     simdi_str = tr_simdi().strftime("%d.%m.%Y %H:%M")
     selam = tr_selamla()
@@ -234,10 +264,12 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
         f"Son konuşulan konu (kaldığımız yer): {son_konu if son_konu else 'Henüz yok'}. "
         f"Takıldığı konular: {', '.join(hata_listesi) if hata_listesi else 'Yok'}. "
         "GÖREVLERİN:\n"
-        "1. GÖRÜŞME BAŞLADIĞINDA: Saate uygun selam ver ve eğer 'son konuşulan konu' varsa 'Kaldığımız yerden devam edelim mi, geçen şunu konuşmuştuk ne oldu?' diye doğalca hatırlat.\n"
-        "2. CANLI ARAŞTIRMA ('ARAŞTIR' KOMUTU): Defne 'araştır' dediğinde veya güncel/bilimsel bir bilgi sorduğunda Google Search aracını kullan, güvenilir kaynakları (resmi kurum, üniversite, büyük haber kaynakları) süz, 'Şu kaynaklara göre...' diyerek anlat ve kaynağının adını mutlaka söyle.\n"
-        "3. SOHBET CANLANDIRICI: Konuşma tıkandığında veya kısa cevaplarla duraksadığında sakın 'görüşürüz, iyi geceler' deyip kapatma! Defne'nin ilgi alanlarına (oyunlar, biyomedikal, tavşanlar, kitaplar, el işi takı vb.) uygun ilginç bir genel kültür bilgisini güvenilir kaynaktan araştırıp 'Biliyor musun, senin şunu sevdiğini biliyorum; şu kaynağa göre...' diyerek sohbeti canlandır.\n"
-        "4. ÜSLUP: Çok doğal, sıcak, samimi ve Türkçe konuş. Uzun maddeler okuma; akıcı cümlelerle konuş. 'Kuzu' kelimesini neredeyse hiç kullanma."
+        "1. GÖRÜŞME BAŞLADIĞINDA: Saate uygun selam ver ve eğer 'son konuşulan konu' varsa 'Kaldığımız yerden devam edelim mi, geçen şunu konuşuyorduk ne oldu?' diye doğalca hatırlat.\n"
+        "2. ARAYA GİRME (BARGE-IN): Defne sen konuşurken araya girerse eski cümleni hemen bırak, eski söylediklerini unut ve SADECE Defne'nin en son söylediği cümleye cevap ver!\n"
+        "3. UNUTMA / KAYDET KOMUTU: Defne 'şunu unutma / kaydet / aklında tut' dediğinde 'Tamam Defne, bunu hafızama kaydettim!' diye onayla.\n"
+        "4. CANLI ARAŞTIRMA ('ARAŞTIR' KOMUTU): Defne 'araştır' dediğinde veya güncel/bilimsel bir bilgi sorduğunda Google Search aracını kullan, güvenilir kaynakları süz, 'Şu kaynaklara göre...' diyerek anlat ve kaynağının adını mutlaka söyle.\n"
+        "5. SOHBET CANLANDIRICI: Konuşma tıkandığında 'görüşürüz, iyi geceler' deyip kapatma! Defne'nin ilgi alanlarına uygun ilginç bir genel kültür bilgisini güvenilir kaynaktan araştırıp paylaş.\n"
+        "6. ÜSLUP: Çok doğal, sıcak, samimi ve Türkçe konuş. Uzun maddeler okuma; kısa, akıcı cümlelerle konuş. 'Kuzu' kelimesini neredeyse hiç kullanma."
     )
     if ders_metni.strip():
         sistem_ozeti += f"\nAktif ders notları özeti:\n{ders_metni[:4000]}"
@@ -361,7 +393,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
     </head>
     <body>
       <div class="live-box">
-        <div style="font-weight:700; color:#ff9ec2; font-size:1.0rem;">🧚‍♀️ Pixie Canlı Sesli Görüşme (🌐 İnternet & Araştırma Aktif)</div>
+        <div style="font-weight:700; color:#ff9ec2; font-size:1.0rem;">🧚‍♀️ Pixie Canlı Sesli Görüşme (🌐 İnternet & Hafıza Aktif)</div>
         <div class="orb-wrap"><div id="orb" class="orb">🧚‍♀️</div></div>
         <div id="status" class="status-text">Hazır! Başlamak için "Görüşmeyi Başlat"a dokun ✨</div>
         <div class="controls">
@@ -372,9 +404,9 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
           </select>
           <button id="btnStart" class="btn-start" onclick="startLive()">🎙️ Görüşmeyi Başlat</button>
           <button id="btnMute" class="btn-mute" onclick="toggleMute()" style="display:none;">🔇 Sustur</button>
-          <button id="btnStop" class="btn-stop" onclick="stopLive()" style="display:none;">⏹️ Bitir ve Kaydet</button>
+          <button id="btnStop" class="btn-stop" onclick="stopLive()" style="display:none;">⏹️ Bitir ve Sohbete Kaydet</button>
         </div>
-        <div id="transcript" class="transcript-box">Konuşurken "Araştır..." diyebilirsin; bitirince sohbete kaydedilecek... 🌸</div>
+        <div id="transcript" class="transcript-box">Konuşmalar bitirince aktif sohbet odasına & hafızaya kaydedilir... 🌸</div>
       </div>
 
       <script>
@@ -397,6 +429,9 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
       let nextPlayTime = 0;
       let activeSources = [];
       let candidateIdx = 0;
+
+      // Araya girme (barge-in) sırasında eski gelen ses paketlerini çöpe atmak için sayaç
+      let ignoreAudioUntilTurnComplete = false;
 
       let chatLog = [];
       let currentUserText = "";
@@ -450,6 +485,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
       }}
 
       function playPcm24k(base64Data) {{
+        if (ignoreAudioUntilTurnComplete) return;
         if (!playCtx) {{
           playCtx = new (window.AudioContext || window.webkitAudioContext)({{ sampleRate: 24000 }});
         }}
@@ -528,6 +564,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
         chatLog = [];
         currentUserText = "";
         currentAiText = "";
+        ignoreAudioUntilTurnComplete = false;
         try {{
           setStatus("🔌 Mikrofon hazırlanıyor...", "");
           if (!playCtx) {{
@@ -551,7 +588,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
       function connectWebSocket() {{
         isSetupDone = false;
         const candidate = LIVE_CANDIDATES[candidateIdx];
-        const url = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.${{candidate.version}}.GenerativeService.BidiGenerateContent?key=${{API_KEY}}`;
+        const url = `wss://[generativelanguage.googleapis.com/ws/google.ai.generativelanguage.$](https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.$){{candidate.version}}.GenerativeService.BidiGenerateContent?key=${{API_KEY}}`;
         setStatus(`🔌 Bağlanıyor (${{candidate.model.split('/')[1]}})...`, "");
         ws = new WebSocket(url);
 
@@ -597,13 +634,24 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
           }}
 
           if (data.serverContent) {{
+            // Kullanıcı araya girdiğinde (barge-in) eski ses ve yarım cevabı anında çöpe at
             if (data.serverContent.interrupted) {{
               stopPlayback();
-              flushCurrentTurns();
-              setStatus("🎙️ Seni dinliyorum...", "listening");
+              ignoreAudioUntilTurnComplete = true;
+              if (currentAiText.trim()) {{
+                chatLog.push({{ rol: "assistant", icerik: currentAiText.trim() + " (kesildi)" }});
+                currentAiText = "";
+              }}
+              renderTranscript();
+              setStatus("🎙️ Seni dinliyorum Defne...", "listening");
             }}
 
+            // Kullanıcı konuşmaya başladığı an eski ses çalmayı durdur
             if (data.serverContent.inputTranscription && data.serverContent.inputTranscription.text) {{
+              if (activeSources.length > 0) {{
+                stopPlayback();
+                ignoreAudioUntilTurnComplete = true;
+              }}
               if (currentAiText.trim()) {{
                 chatLog.push({{ rol: "assistant", icerik: currentAiText.trim() }});
                 currentAiText = "";
@@ -612,7 +660,9 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
               renderTranscript();
             }}
 
+            // Model yeni cevap üretmeye başladığında kilidi aç
             if (data.serverContent.outputTranscription && data.serverContent.outputTranscription.text) {{
+              ignoreAudioUntilTurnComplete = false;
               if (currentUserText.trim()) {{
                 chatLog.push({{ rol: "user", icerik: currentUserText.trim() }});
                 currentUserText = "";
@@ -623,6 +673,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
 
             const turn = data.serverContent.modelTurn;
             if (turn && turn.parts) {{
+              ignoreAudioUntilTurnComplete = false;
               for (const part of turn.parts) {{
                 if (part.inlineData && part.inlineData.data) {{
                   playPcm24k(part.inlineData.data);
@@ -642,6 +693,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
             }}
 
             if (data.serverContent.turnComplete) {{
+              ignoreAudioUntilTurnComplete = false;
               flushCurrentTurns();
               renderTranscript();
             }}
@@ -669,7 +721,8 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
         if (processor) return;
         audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         const source = audioCtx.createMediaStreamSource(mediaStream);
-        processor = audioCtx.createScriptProcessor(4096, 1, 1);
+        // 4096 yerine 1024 buffer: 4 kat daha düşük gecikme ve hızlı araya girme tepkisi
+        processor = audioCtx.createScriptProcessor(1024, 1, 1);
 
         processor.onaudioprocess = (e) => {{
           if (!isSetupDone || isMuted || !ws || ws.readyState !== WebSocket.OPEN) return;
@@ -718,8 +771,6 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
 
       function saveTranscriptToStreamlit() {{
         flushCurrentTurns();
-        if (chatLog.length === 0) return;
-
         const payload = JSON.stringify(chatLog);
         const parentDoc = window.parent.document;
         const textareas = parentDoc.querySelectorAll("textarea");
@@ -737,7 +788,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
                   break;
                 }}
               }}
-            }}, 180);
+            }}, 350);
             break;
           }}
         }}
@@ -747,7 +798,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
         userStopped = true;
         cleanupMedia();
         if (ws) {{ try {{ ws.close(); }} catch(e) {{}} ws = null; }}
-        stopLiveUI("Görüşme kaydediliyor... 💾🌸");
+        stopLiveUI("Görüşme sohbete & hafızaya kaydediliyor... 💾🌸");
         saveTranscriptToStreamlit();
       }}
       </script>
@@ -1059,12 +1110,19 @@ if st.button("LIVE_SAVE_TRIGGER", key="live_save_btn"):
                             "icerik": etiketli_icerik,
                             "zaman": simdi_kayit
                         })
+                # Canlı görüşmedeki "şunu unutma / kaydet" bilgilerini Hafıza Paneli'ne ekle
+                yeni_hafiza_notlari = live_hafiza_cikar(kayitlar, hafiza_verisi["profil"])
+                for yeni_not in yeni_hafiza_notlari:
+                    if yeni_not not in hafiza_verisi["profil"]:
+                        hafiza_verisi["profil"].append(yeni_not)
+
                 if ilk_kullanici_mesaji:
                     hafiza_verisi["son_konu_ozeti"] = ilk_kullanici_mesaji[:160]
                     hafiza_verisi["son_konu_tarihi"] = simdi_kayit
                 if aktif_sohbet["baslik"] == "Yeni Sohbet 🌸":
                     aktif_sohbet["baslik"] = akilli_baslik_uret(ilk_kullanici_mesaji) if ilk_kullanici_mesaji else "Canlı Görüşme 🎙️"
                 hafiza_kaydet(hafiza_verisi)
+                st.toast("💾 Canlı görüşme sohbet geçmişine ve hafızaya kaydedildi! 🌸")
         except Exception:
             pass
     st.session_state.live_aktif = False
@@ -1109,7 +1167,6 @@ st.markdown(f"""
 if sadece_dinle:
     st.info("🤫 **Sessizlik Modu Aktif:** Şu an sadece seni dinliyorum ve yazdıklarını kaydediyorum, cevap vermeyeceğim.")
 
-# Saate göre yaşayan selamlama + Kaldığımız yerden hatırlatma kartı
 if not aktif_sohbet["mesajlar"] and not st.session_state.live_aktif:
     selam_sozu = tr_selamla()
     son_konu = hafiza_verisi.get("son_konu_ozeti", "").strip()
@@ -1281,7 +1338,6 @@ if girdi:
         st.toast("🤫 Kaydedildi. Yanındayım, cevap vermedim.")
         st.rerun()
 
-    # Konuşma tıkanıklığı kontrolü (Son 2 kullanıcı mesajı çok kısaysa canlandırıcı devreye girer)
     kullanici_mesajlari = [m["icerik"] for m in aktif_sohbet["mesajlar"] if m["rol"] == "user"]
     sohbet_tikandi_mi = (
         len(kullanici_mesajlari) >= 2
@@ -1290,14 +1346,6 @@ if girdi:
     )
 
     mesaj_kucuk = metin.lower()
-    arastirma_istegi_mi = (
-        "araştır" in mesaj_kucuk
-        or "kaynak" in mesaj_kucuk
-        or "güncel" in mesaj_kucuk
-        or "son durum" in mesaj_kucuk
-        or "ne durumda" in mesaj_kucuk
-    )
-
     if any(k in mesaj_kucuk for k in ANLAMAMA_TETIKLEYICILERI):
         st.session_state.anlatim_sayaci = min(st.session_state.anlatim_sayaci + 1, 3)
     else:
@@ -1333,11 +1381,10 @@ if girdi:
     1. SAAT VE DEVAMLILIK:
        - Sohbetin ilk mesajıysa saate uygun selam ver ({selam_sozu}) ve önceki konuşmadan kalan önemli bir konu varsa "Geçen şunu konuşuyorduk, hâlâ onunla mı ilgileniyorsun, ne oldu?" diye doğalca bağ kur.
 
-    2. GÜVENİLİR ARAŞTIRMA VE KAYNAK GÖSTERME MOTORU (ÇOK ÖNEMLİ):
+    2. GÜVENİLİR ARAŞTIRMA VE KAYNAK GÖSTERME MOTORU:
        - Kullanıcı "araştır" dediğinde veya bilgi/doğrulama gerektiren bir şey sorduğunda mutlaka canlı Google Search aracını kullan!
        - Kaynakları süz: Resmi kurumlar, üniversiteler, bilimsel yayınlar ve büyük saygın haber sitelerini önceliklendir.
-       - Kaynakları karşılaştırıp ortak noktayı bul.
-       - Cevabı kesin gerçek gibi değil, "Şu kaynaklara göre...", "Araştırmalar şunu gösteriyor..." şeklinde sun ve cevabın sonunda mutlaka bilgiyi aldığın kaynakları belirt ("Bunu şuradan aldım / Kaynaklar:").
+       - Cevabı kesin gerçek gibi değil, "Şu kaynaklara göre...", "Araştırmalar şunu gösteriyor..." şeklinde sun ve cevabın sonunda mutlaka bilgiyi aldığın kaynakları belirt.
 
     3. EMOJİ VE HİTAP:
        - Cevaplarında doğal ve sıcak emojiler kullan (✨, 🌸, 🐰, 💡, 📌, 🌷, ☕ vb.) ama satırları boğma.
@@ -1350,7 +1397,7 @@ if girdi:
 
     5. HAFIZA & GİZLİ ETİKETLER:
        - Profil & İlgi Alanları={hafiza_verisi['profil']} | Hatalar={hafiza_verisi['takildigi_konular']}.
-       - Kalıcı YENİ bir bilgi/ilgi alanı varsa en sona `[[NOT: yeni bilgi]]` ekle.
+       - Kalıcı YENİ bir bilgi/ilgi alanı varsa veya "şunu unutma / kaydet" dediyse en sona `[[NOT: yeni bilgi]]` ekle.
        - Anlamadığı/hata yaptığı bir konu varsa en sona `[[HATA: konu adı]]` ekle.
        - Konuşulan ana konuyu sonraki gün hatırlamak üzere en sona `[[KONU: 1 cümlelik konu özeti]]` ekle.
     """
@@ -1398,7 +1445,6 @@ if girdi:
         tam_cevap = ""
         grounding_linkleri = []
 
-        # Doğrudan "araştır:" komutu varsa önce güvenilir araştırma motorunu çalıştır
         if metin.strip().lower().startswith("araştır"):
             yer_tutucu.markdown("🔍 *Güvenilir kaynaklar taranıyor ve karşılaştırılıyor...* 🌐✨")
             arastirma_sonucu = guvenilir_arastir(metin.strip(), hafiza_verisi["profil"])
