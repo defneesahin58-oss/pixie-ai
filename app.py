@@ -46,6 +46,12 @@ st.markdown("""
         padding-left: 1rem !important;
         padding-right: 1rem !important;
         max-width: 900px !important;
+        [data-testid="stSidebarCollapsedControl"] {
+        visibility: visible !important;
+        display: flex !important;
+        top: 0.75rem !important;
+        left: 0.75rem !important;
+        z-index: 999999 !important;
     }
 
     #MainMenu, footer {visibility: hidden !important;}
@@ -355,7 +361,18 @@ with st.sidebar:
                 st.rerun()
 
 # --- 7. ÜST KART VE KARŞILAMA EKRANI ---
-ust_c1, ust_c2 = st.columns([0.65, 0.35])
+ust_c1, ust_c2 = st.columns(2)
+with ust_c1:
+    if st.button("☰ Sohbetler & Menü", use_container_width=True):
+        st.components.v1.html("""
+            <script>
+            const doc = window.parent.document;
+            const btn = doc.querySelector('[data-testid="stSidebarCollapsedControl"] button') 
+                     || doc.querySelector('[data-testid="collapsedControl"] button')
+                     || doc.querySelector('header button');
+            if (btn) btn.click();
+            </script>
+        """, height=0)
 with ust_c2:
     if st.button("➕ Yeni Sohbet", use_container_width=True):
         yeni_oda = yeni_sohbet_olustur()
