@@ -41,7 +41,7 @@ st.markdown("""
     }
 
     .block-container {
-        padding-top: 1.3rem !important;
+        padding-top: 4.2rem !important;
         padding-bottom: 1.2rem !important;
         padding-left: 1rem !important;
         padding-right: 1rem !important;
