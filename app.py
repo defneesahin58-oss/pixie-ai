@@ -292,8 +292,8 @@ def live_hafiza_cikar(kayitlar, mevcut_profil):
             continue
     return []
 
-# --- 5. GERÇEK ZAMANLI GEMINI LIVE BİLEŞENİ ---
-def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""):
+# --- 5. GERÇEK ZAMANLI GEMINI LIVE BİLEŞENİ (DOĞRUDAN SUPABASE KAYITLI) ---
+def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni="", supabase_url="", supabase_key="", aktif_sohbet_id=""):
     simdi_str = tr_simdi().strftime("%d.%m.%Y %H:%M")
     selam = tr_selamla()
 
@@ -307,7 +307,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
         "GÖREVLERİN:\n"
         "1. GÖRÜŞME BAŞLADIĞINDA: Sadece saate uygun doğal bir selam ver ('" + selam + " Defne!' gibi). Asla önceki sohbetlerden alakasız bir konuyu açıp 'Geçen şunu konuşuyorduk, ne yaptın / ne oldu?' diye sorma!\n"
         "2. BAĞLANTILI HATIRLAMA KURALI: Defne (veya kardeşi gibi biri) yeni bir şey anlatırken konuyu bölüp eski sohbetlerden bağımsız şeyler sorma. Hafızandaki bilgileri SADECE konuşulan konuyla doğrudan bağlantılıysa veya sana sorulursa kullan.\n"
-        "3. ANLIK HAFIZA SORUMLULUĞU (ÇOK ÖNEMLİ): Konuşma sırasında 'bunu unutma / kaydet / aklında tut' denildiğinde VEYA konuşan kişinin kendisi, ailesi (örneğin kardeşi Muhammet Hasan), arkadaşları, hobileri, sevdiği/sevmediği şeyler hakkında yeni bir özellik/bilgi söylendiğinde sana hatırlatılmasını beklemeden DERHAL `hafizaya_kaydet` fonksiyonunu (aracını) çağır ve bilgiyi kaydet! Kaydettikten sonra 'Tamam, bunu hafızama kaydettim!' de.\n"
+        "3. ANLIK HAFIZA SORUMLULUĞU (ÇOK ÖNEMLİ): Konuşma sırasında 'bunu unutma / kaydet / aklında tut' denildiğinde VEYA konuşan kişinin kendisi, ailesi (örneğin kardeşi Muhammet Hasan), arkadaşları, hobileri, sevdiği/sevmediği şeyler hakkında yeni bir özellik/bilgi söylendiğinde sana hatırlatılmasını beklemeden DERHAL `hafizaya_kaydet` fonksiyonunu (aracını) çağır ve bilgiyi kaydet! Kaydettikten sonra 'Tamam, bunu bulut hafızama kaydettim!' de.\n"
         "4. ARAYA GİRME (BARGE-IN): Karşı taraf sen konuşurken araya girerse eski cümleni hemen bırak, eski söylediklerini unut ve SADECE en son söylenen cümleye cevap ver!\n"
         "5. CANLI ARAŞTIRMA ('ARAŞTIR' KOMUTU): 'Araştır' dendiğinde veya güncel/bilimsel bir bilgi sorulduğunda Google Search aracını kullan, güvenilir kaynakları süz, 'Şu kaynaklara göre...' diyerek anlat ve kaynağının adını mutlaka söyle.\n"
         "6. ÜSLUP: Çok doğal, sıcak, samimi ve Türkçe konuş. Uzun maddeler okuma; kısa, akıcı cümlelerle konuş. 'Kuzu' kelimesini neredeyse hiç kullanma."
@@ -318,6 +318,9 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
     temiz_key = re.sub(r'[\s"\']+', '', str(api_key))
     safe_api_key = json.dumps(temiz_key)
     safe_sys_prompt = json.dumps(sistem_ozeti)
+    safe_sb_url = json.dumps(supabase_url)
+    safe_sb_key = json.dumps(supabase_key)
+    safe_sohbet_id = json.dumps(aktif_sohbet_id)
 
     live_html = f"""
     <!DOCTYPE html>
@@ -436,7 +439,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
     </head>
     <body>
       <div class="live-box">
-        <div style="font-weight:700; color:#ff9ec2; font-size:1.0rem;">🧚‍♀️ Pixie Canlı Sesli Görüşme (☁️ Bulut & 🧠 Anlık Hafıza Aktif)</div>
+        <div style="font-weight:700; color:#ff9ec2; font-size:1.0rem;">🧚‍♀️ Pixie Canlı Sesli Görüşme (☁️ Doğrudan Bulut Kayıt Aktif)</div>
         <div class="orb-wrap"><div id="orb" class="orb">🧚‍♀️</div></div>
         <div id="status" class="status-text">Hazır! Başlamak için "Görüşmeyi Başlat"a dokun ✨</div>
         <div class="controls">
@@ -449,13 +452,17 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
           <button id="btnMute" class="btn-mute" onclick="toggleMute()" style="display:none;">🔇 Sustur</button>
           <button id="btnStop" class="btn-stop" onclick="stopLive()" style="display:none;">⏹️ Bitir ve Sohbete Kaydet</button>
         </div>
-        <div id="transcript" class="transcript-box">Konuşma sırasında söylenen önemli bilgileri anında bulut hafızaya kaydeder... 🌸</div>
+        <div id="transcript" class="transcript-box">Konuşmalar ve söylenen önemli bilgiler anında doğrudan buluta kaydedilir... 🌸</div>
       </div>
 
       <script>
       const RAW_KEY = {safe_api_key};
       const API_KEY = String(RAW_KEY || "").replace(/[^A-Za-z0-9._-]/g, "");
       const SYSTEM_INSTRUCTION = {safe_sys_prompt};
+      const SB_URL = {safe_sb_url};
+      const SB_KEY = {safe_sb_key};
+      const AKTIF_SOHBET_ID = {safe_sohbet_id};
+
       const LIVE_CANDIDATES = [
         {{ version: "v1beta", model: "models/gemini-2.5-flash-native-audio-preview-09-2025" }},
         {{ version: "v1beta", model: "models/gemini-2.0-flash-exp" }}
@@ -476,12 +483,102 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
 
       let chatLog = [];
       let savedMemories = [];
+      let syncedMessageCount = 0;
       let currentUserText = "";
       let currentAiText = "";
+      let sbSyncQueue = Promise.resolve();
 
       const statusEl = document.getElementById("status");
       const transcriptEl = document.getElementById("transcript");
       const orbEl = document.getElementById("orb");
+
+      function formatTrNow() {{
+        try {{
+          const d = new Date();
+          const pad = (n) => String(n).padStart(2, "0");
+          return pad(d.getDate()) + "." + pad(d.getMonth() + 1) + "." + d.getFullYear() + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+        }} catch (e) {{
+          return "";
+        }}
+      }}
+
+      function queueSupabaseSync(newMemoryNote, includeMessages) {{
+        if (!SB_URL || !SB_KEY) return Promise.resolve();
+        sbSyncQueue = sbSyncQueue.then(async () => {{
+          try {{
+            const getRes = await fetch(SB_URL + "/rest/v1/pixie_hafiza?id=eq.defne_ana_hafiza&select=veri", {{
+              headers: {{
+                "apikey": SB_KEY,
+                "Authorization": "Bearer " + SB_KEY,
+                "Accept": "application/json"
+              }}
+            }});
+            const rows = await getRes.json();
+            if (!rows || !rows.length || !rows[0].veri) return;
+
+            let veri = rows[0].veri;
+            let degisti = false;
+
+            if (newMemoryNote && Array.isArray(veri.profil) && !veri.profil.includes(newMemoryNote)) {{
+              veri.profil.push(newMemoryNote);
+              degisti = true;
+            }}
+
+            if (includeMessages && Array.isArray(veri.sohbetler) && veri.sohbetler.length > 0) {{
+              let hedefSohbet = veri.sohbetler.find(s => s.id === AKTIF_SOHBET_ID) || veri.sohbetler[0];
+              if (hedefSohbet && Array.isArray(hedefSohbet.mesajlar)) {{
+                const nowStr = formatTrNow();
+                while (syncedMessageCount < chatLog.length) {{
+                  const item = chatLog[syncedMessageCount];
+                  syncedMessageCount++;
+                  if (!item || !item.icerik || !item.icerik.trim()) continue;
+                  if (item.rol === "memory") {{
+                    hedefSohbet.mesajlar.push({{
+                      rol: "assistant",
+                      icerik: "🧠 *Bulut Hafızaya Kaydedildi:* " + item.icerik.trim(),
+                      zaman: nowStr
+                    }});
+                  }} else {{
+                    const icerikMetni = item.rol === "user"
+                      ? ("🎙️ *(Canlı Görüşme)*\\n\\n" + item.icerik.trim())
+                      : item.icerik.trim();
+                    hedefSohbet.mesajlar.push({{
+                      rol: item.rol,
+                      icerik: icerikMetni,
+                      zaman: nowStr
+                    }});
+                    if (item.rol === "user" && hedefSohbet.baslik === "Yeni Sohbet 🌸") {{
+                      const kisa = item.icerik.trim().slice(0, 26);
+                      hedefSohbet.baslik = "🎙️ " + kisa + (item.icerik.trim().length > 26 ? "..." : "");
+                    }}
+                  }}
+                  degisti = true;
+                }}
+              }}
+            }}
+
+            if (degisti) {{
+              await fetch(SB_URL + "/rest/v1/pixie_hafiza", {{
+                method: "POST",
+                headers: {{
+                  "apikey": SB_KEY,
+                  "Authorization": "Bearer " + SB_KEY,
+                  "Content-Type": "application/json",
+                  "Prefer": "resolution=merge-duplicates,return=minimal"
+                }},
+                body: JSON.stringify({{
+                  id: "defne_ana_hafiza",
+                  veri: veri,
+                  guncelleme: new Date().toISOString()
+                }})
+              }});
+            }}
+          }} catch (err) {{
+            console.error("Supabase Live senkronizasyon hatası:", err);
+          }}
+        }});
+        return sbSyncQueue;
+      }}
 
       function renderTranscript() {{
         let html = "";
@@ -489,7 +586,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
           if (item.rol === "user") {{
             html += '<div class="t-user"><b>🐰 Konuşan:</b> ' + item.icerik + '</div>';
           }} else if (item.rol === "memory") {{
-            html += '<div class="t-mem">🧠 <i>Hafızaya kaydedildi: ' + item.icerik + '</i></div>';
+            html += '<div class="t-mem">🧠 <i>Buluta kaydedildi: ' + item.icerik + '</i></div>';
           }} else {{
             html += '<div class="t-ai"><b>🧚‍♀️ Pixie:</b> ' + item.icerik + '</div>';
           }}
@@ -598,22 +695,6 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
         return result;
       }}
 
-      function syncInstantMemoryToBridge(triggerSilentSave) {{
-        try {{
-          const parentDoc = window.parent.document;
-          const textareas = parentDoc.querySelectorAll("textarea");
-          for (const ta of textareas) {{
-            if (ta.getAttribute("aria-label") === "LIVE_TRANSCRIPT_BRIDGE") {{
-              const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value").set;
-              nativeSetter.call(ta, JSON.stringify({{ mesajlar: chatLog, hafiza: savedMemories, sessiz: !!triggerSilentSave }}));
-              ta.dispatchEvent(new Event("input", {{ bubbles: true }}));
-              ta.dispatchEvent(new Event("change", {{ bubbles: true }}));
-              break;
-            }}
-          }}
-        }} catch(e) {{}}
-      }}
-
       async function startLive() {{
         if (!API_KEY) {{
           setStatus("❌ API anahtarı bulunamadı.", "");
@@ -623,6 +704,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
         candidateIdx = 0;
         chatLog = [];
         savedMemories = [];
+        syncedMessageCount = 0;
         currentUserText = "";
         currentAiText = "";
         ignoreAudioUntilTurnComplete = false;
@@ -736,13 +818,13 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
                   flushCurrentTurns();
                   chatLog.push({{ rol: "memory", icerik: bilgi }});
                   renderTranscript();
-                  syncInstantMemoryToBridge(true);
-                  setStatus("🧠 Hafızaya kaydedildi: " + bilgi, "listening");
+                  queueSupabaseSync(bilgi, true);
+                  setStatus("🧠 Buluta kaydedildi: " + bilgi, "listening");
                 }}
                 responses.push({{
                   id: fc.id,
                   name: fc.name,
-                  response: {{ result: "Bilgi kalıcı hafızaya başarıyla kaydedildi." }}
+                  response: {{ result: "Bilgi kalıcı bulut hafızaya başarıyla kaydedildi." }}
                 }});
               }}
             }}
@@ -764,6 +846,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
                 currentAiText = "";
               }}
               renderTranscript();
+              queueSupabaseSync(null, true);
               setStatus("🎙️ Seni dinliyorum...", "listening");
             }}
 
@@ -785,6 +868,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
               if (currentUserText.trim()) {{
                 chatLog.push({{ rol: "user", icerik: currentUserText.trim() }});
                 currentUserText = "";
+                queueSupabaseSync(null, true);
               }}
               currentAiText += data.serverContent.outputTranscription.text;
               renderTranscript();
@@ -815,7 +899,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
               ignoreAudioUntilTurnComplete = false;
               flushCurrentTurns();
               renderTranscript();
-              syncInstantMemoryToBridge(true);
+              queueSupabaseSync(null, true);
             }}
           }}
         }};
@@ -823,6 +907,8 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
         ws.onerror = () => {{}};
 
         ws.onclose = (ev) => {{
+          flushCurrentTurns();
+          queueSupabaseSync(null, true);
           if (userStopped) {{
             return;
           }}
@@ -888,37 +974,23 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
         setStatus(msg || "Görüşme sonlandırıldı 🌸", "");
       }}
 
-      function saveTranscriptToStreamlit() {{
-        flushCurrentTurns();
-        const payload = JSON.stringify({{ mesajlar: chatLog, hafiza: savedMemories, sessiz: false }});
-        const parentDoc = window.parent.document;
-        const textareas = parentDoc.querySelectorAll("textarea");
-        for (const ta of textareas) {{
-          if (ta.getAttribute("aria-label") === "LIVE_TRANSCRIPT_BRIDGE") {{
-            const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value").set;
-            nativeSetter.call(ta, payload);
-            ta.dispatchEvent(new Event("input", {{ bubbles: true }}));
-            ta.dispatchEvent(new Event("change", {{ bubbles: true }}));
-            setTimeout(() => {{
-              const buttons = parentDoc.querySelectorAll("button");
-              for (const b of buttons) {{
-                if (b.innerText && b.innerText.includes("LIVE_SAVE_TRIGGER")) {{
-                  b.click();
-                  break;
-                }}
-              }}
-            }}, 350);
-            break;
-          }}
-        }}
-      }}
-
-      function stopLive() {{
+      async function stopLive() {{
         userStopped = true;
         cleanupMedia();
         if (ws) {{ try {{ ws.close(); }} catch(e) {{}} ws = null; }}
-        stopLiveUI("Görüşme sohbete & bulut hafızaya kaydediliyor... 💾🌸");
-        saveTranscriptToStreamlit();
+        flushCurrentTurns();
+        stopLiveUI("Görüşme doğrudan buluta kaydediliyor... ☁️💾");
+        await queueSupabaseSync(null, true);
+        stopLiveUI("Kaydedildi! Üstten '⏹️ Live Kapat'a basarak sohbete dönebilirsin ✨");
+        try {{
+          const buttons = window.parent.document.querySelectorAll("button");
+          for (const b of buttons) {{
+            if (b.innerText && b.innerText.includes("Live Kapat")) {{
+              b.click();
+              break;
+            }}
+          }}
+        }} catch(e) {{}}
       }}
       </script>
     </body>
@@ -1021,8 +1093,8 @@ def hafiza_kaydet(veri):
         pass
     supabase_yaz(veri)
 
-def hafiza_yukle():
-    if "pixie_hafiza_cache" in st.session_state and isinstance(st.session_state.pixie_hafiza_cache, dict):
+def hafiza_yukle(zorla_buluttan=False):
+    if not zorla_buluttan and "pixie_hafiza_cache" in st.session_state and isinstance(st.session_state.pixie_hafiza_cache, dict):
         return st.session_state.pixie_hafiza_cache
 
     ilk_sohbet = yeni_sohbet_olustur()
@@ -1066,7 +1138,7 @@ def hafiza_yukle():
             veri["sohbetler"] = [yeni]
             veri["aktif_sohbet_id"] = yeni["id"]
 
-        hafiza_kaydet(veri)
+        st.session_state.pixie_hafiza_cache = veri
         return veri
 
     hafiza_kaydet(varsayilan)
@@ -1122,6 +1194,10 @@ aktif_sohbet = aktif_sohbeti_bul(hafiza_verisi)
 with st.sidebar:
     bulut_durumu = "☁️ Bulut Hafıza Aktif (Supabase)" if supabase_aktif_mi() else "💾 Yerel Hafıza (Secrets bekleniyor)"
     st.caption(bulut_durumu)
+
+    if st.button("🔄 Buluttan Eşitle", use_container_width=True):
+        hafiza_verisi = hafiza_yukle(zorla_buluttan=True)
+        st.rerun()
 
     if st.button("➕ Yeni Sohbet Başlat", use_container_width=True):
         yeni_oda = yeni_sohbet_olustur()
@@ -1246,70 +1322,6 @@ with st.sidebar:
                 st.rerun()
 
 # --- 9. ÜST KONTROL ÇUBUĞU, LIVE MODU VE KARŞILAMA EKRANI ---
-def live_bridge_verisini_isle(ham_json, sessiz_mi=False):
-    if not ham_json or not ham_json.strip():
-        return
-    try:
-        veri_paketi = json.loads(ham_json)
-        if isinstance(veri_paketi, dict):
-            kayitlar = veri_paketi.get("mesajlar", [])
-            anlik_hafiza = veri_paketi.get("hafiza", [])
-        elif isinstance(veri_paketi, list):
-            kayitlar = veri_paketi
-            anlik_hafiza = []
-        else:
-            kayitlar = []
-            anlik_hafiza = []
-
-        degisti = False
-        for m_not in anlik_hafiza:
-            if m_not and m_not not in hafiza_verisi["profil"]:
-                hafiza_verisi["profil"].append(m_not)
-                degisti = True
-
-        if kayitlar:
-            yeni_hafiza_notlari = live_hafiza_cikar(
-                [k for k in kayitlar if k.get("rol") in ("user", "assistant")],
-                hafiza_verisi["profil"]
-            )
-            for yeni_not in yeni_hafiza_notlari:
-                if yeni_not not in hafiza_verisi["profil"]:
-                    hafiza_verisi["profil"].append(yeni_not)
-                    degisti = True
-
-        if not sessiz_mi and kayitlar:
-            simdi_kayit = tr_simdi().strftime("%d.%m.%Y %H:%M")
-            ilk_kullanici_mesaji = ""
-            for item in kayitlar:
-                rol = item.get("rol", "user")
-                icerik = item.get("icerik", "").strip()
-                if not icerik:
-                    continue
-                if rol == "memory":
-                    aktif_sohbet["mesajlar"].append({
-                        "rol": "assistant",
-                        "icerik": f"🧠 *Kalıcı Hafızaya Kaydedildi:* {icerik}",
-                        "zaman": simdi_kayit
-                    })
-                else:
-                    if rol == "user" and not ilk_kullanici_mesaji:
-                        ilk_kullanici_mesaji = icerik
-                    etiketli_icerik = f"🎙️ *(Canlı Görüşme)*\n\n{icerik}" if rol == "user" else icerik
-                    aktif_sohbet["mesajlar"].append({
-                        "rol": rol,
-                        "icerik": etiketli_icerik,
-                        "zaman": simdi_kayit
-                    })
-
-            if aktif_sohbet["baslik"] == "Yeni Sohbet 🌸":
-                aktif_sohbet["baslik"] = akilli_baslik_uret(ilk_kullanici_mesaji) if ilk_kullanici_mesaji else "Canlı Görüşme 🎙️"
-            degisti = True
-
-        if degisti:
-            hafiza_kaydet(hafiza_verisi)
-    except Exception:
-        pass
-
 ust_c1, ust_c2, ust_c3 = st.columns([0.34, 0.33, 0.33])
 with ust_c1:
     if st.button("☰ Sohbetler", use_container_width=True):
@@ -1325,14 +1337,20 @@ with ust_c1:
 with ust_c2:
     live_etiket = "⏹️ Live Kapat" if st.session_state.live_aktif else "🎙️ Live Modu"
     if st.button(live_etiket, use_container_width=True):
-        if st.session_state.live_aktif and st.session_state.get("live_bridge_input"):
-            live_bridge_verisini_isle(st.session_state.get("live_bridge_input"), sessiz_mi=False)
+        if st.session_state.live_aktif:
+            hafiza_verisi = hafiza_yukle(zorla_buluttan=True)
+            aktif_sohbet = aktif_sohbeti_bul(hafiza_verisi)
+            yeni_notlar = live_hafiza_cikar(aktif_sohbet["mesajlar"][-20:], hafiza_verisi["profil"])
+            if yeni_notlar:
+                for n in yeni_notlar:
+                    if n not in hafiza_verisi["profil"]:
+                        hafiza_verisi["profil"].append(n)
+                hafiza_kaydet(hafiza_verisi)
         st.session_state.live_aktif = not st.session_state.live_aktif
         st.rerun()
 with ust_c3:
     if st.button("➕ Yeni Sohbet", use_container_width=True):
-        if st.session_state.get("live_bridge_input"):
-            live_bridge_verisini_isle(st.session_state.get("live_bridge_input"), sessiz_mi=True)
+        hafiza_verisi = hafiza_yukle(zorla_buluttan=True)
         yeni_oda = yeni_sohbet_olustur()
         hafiza_verisi["sohbetler"].insert(0, yeni_oda)
         hafiza_verisi["aktif_sohbet_id"] = yeni_oda["id"]
@@ -1344,40 +1362,15 @@ with ust_c3:
         hafiza_kaydet(hafiza_verisi)
         st.rerun()
 
-live_dokum_json = st.text_area("LIVE_TRANSCRIPT_BRIDGE", key="live_bridge_input", label_visibility="collapsed")
-if st.button("LIVE_SAVE_TRIGGER", key="live_save_btn"):
-    if live_dokum_json.strip():
-        live_bridge_verisini_isle(live_dokum_json, sessiz_mi=False)
-        st.toast("💾 Canlı görüşme & yeni hafıza notları buluta kaydedildi! ☁️🌸")
-    st.session_state.live_aktif = False
-    st.rerun()
-
-st.markdown("""
-    <style>
-    textarea[aria-label="LIVE_TRANSCRIPT_BRIDGE"] {
-        position: fixed !important;
-        left: -9999px !important;
-        height: 1px !important;
-        width: 1px !important;
-        opacity: 0 !important;
-    }
-    </style>
-    <script>
-    const btns = window.parent.document.querySelectorAll('button');
-    btns.forEach(b => {
-        if (b.innerText && b.innerText.includes('LIVE_SAVE_TRIGGER')) {
-            b.style.display = 'none';
-        }
-    });
-    </script>
-""", unsafe_allow_html=True)
-
 if st.session_state.live_aktif:
     canli_sohbet_paneli_ciz(
         API_KEY,
         hafiza_verisi["profil"],
         hafiza_verisi["takildigi_konular"],
-        ders_metni
+        ders_metni,
+        SUPABASE_URL,
+        SUPABASE_KEY,
+        aktif_sohbet["id"]
     )
 
 st.markdown(f"""
@@ -1503,6 +1496,9 @@ if st.session_state.hizli_istek and not girdi:
     st.session_state.hizli_istek = None
 
 if girdi:
+    hafiza_verisi = hafiza_yukle(zorla_buluttan=True)
+    aktif_sohbet = aktif_sohbeti_bul(hafiza_verisi)
+
     simdi = tr_simdi().strftime("%d.%m.%Y %H:%M")
     selam_sozu = tr_selamla()
 
