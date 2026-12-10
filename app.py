@@ -254,22 +254,25 @@ def guvenilir_arastir(sorgu, profil_listesi):
 
 def live_hafiza_cikar(kayitlar, mevcut_profil):
     konusma_metni = "\n".join(
-        f"{'Defne' if k.get('rol') == 'user' else 'Pixie'}: {k.get('icerik', '')}"
+        f"{'Konuşan Kişi' if k.get('rol') == 'user' else 'Pixie'}: {k.get('icerik', '')}"
         for k in kayitlar
     )
     if not konusma_metni.strip():
         return []
     istek = f"""
-    Aşağıdaki canlı sesli görüşme dökümünü incele.
-    Mevcut kayıtlı profil bilgileri: {mevcut_profil}
+    Aşağıdaki canlı sesli görüşme dökümünü dikkatlice incele.
+    Mevcut kayıtlı kalıcı hafıza listesi: {mevcut_profil}
 
     Görev:
-    - Defne bu konuşmada "şunu unutma", "bunu kaydet", "aklında tut" dediyse VEYA kendisiyle ilgili kalıcı yeni bir bilgi/tercih/plan/kişi/olay paylaştıysa bunları kısa, net cümleler halinde JSON listesi olarak çıkar.
-    - Zaten mevcut profilde olan bilgileri tekrar yazma.
-    - Yeni bilgi yoksa sadece [] döndür. Başka hiçbir açıklama yazma.
+    - Konuşmada "bunu unutma / kaydet / aklında tut" denilen her şeyi çıkar.
+    - Defne'nin kendisi, ailesi (örneğin kardeşi Muhammet Hasan ve ilgi alanları), arkadaşları, tanışılan kişiler, dersleri, planları, sevdiği/sevmediği şeyler hakkında söylenen TÜM kalıcı özellikleri ve bilgileri tek tek kısa, net Türkçe cümleler halinde JSON listesi olarak çıkar.
+    - Örnek format: ["Defne'nin erkek kardeşi Muhammet Hasan arabaları çok sever."]
+    - Sadece selamlaşma ve boş sohbet cümlelerini alma; kişi/özellik/olay/tercih içeren her bilgiyi al.
+    - Zaten mevcut hafızada birebir olan cümleleri tekrar yazma.
+    - Hiç yeni bilgi yoksa [] döndür. Başka hiçbir açıklama yazma.
 
     Görüşme Dökümü:
-    {konusma_metni[:6000]}
+    {konusma_metni[:8000]}
     """
     for model_adi in MODELLER:
         try:
@@ -283,24 +286,24 @@ def live_hafiza_cikar(kayitlar, mevcut_profil):
             continue
     return []
 
-# --- 5. GERÇEK ZAMANLI GEMINI LIVE BİLEŞENİ (ANLIK HAFIZA ARACI + DEFNE KİMLİĞİ) ---
-def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", ders_metni=""):
+# --- 5. GERÇEK ZAMANLI GEMINI LIVE BİLEŞENİ ---
+def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""):
     simdi_str = tr_simdi().strftime("%d.%m.%Y %H:%M")
     selam = tr_selamla()
+
     sistem_ozeti = (
-        f"Senin adın {YAPAY_ZEKA_ADI}. Seni Defne yarattı, kodladı ve geliştirdi! "
-        f"Asla 'Google tarafından geliştirildim' veya 'Beni Google yaptı' deme; yaratıcın ve geliştiricin Defne'dir. "
-        f"Biri veya Defne seni kimin yaptığını sorarsa gururla 'Beni Defne yarattı ve geliştirdi, ben onun özel asistanıyım!' de. "
+        f"Senin adın {YAPAY_ZEKA_ADI}. Seni Defne geliştirdi ve kodladı. "
+        f"Asla 'Google tarafından geliştirildim' veya 'Beni Google yaptı' deme; seni geliştiren kişi Defne'dir. "
+        f"Bunu her sohbette durup dururken söyleme; SADECE biri veya Defne seni kimin geliştirdiğini/yaptığını sorarsa 'Beni Defne geliştirdi, ben onun özel asistanıyım!' de. "
         f"Şu an Türkiye saati: {simdi_str} (Selamlama: {selam}). "
-        f"Defne hakkında hafızanda kayıtlı tüm bilgiler ve ilgi alanları: {', '.join(profil_listesi)}. "
-        f"Son konuşulan konu (kaldığımız yer): {son_konu if son_konu else 'Henüz yok'}. "
-        f"Takıldığı konular: {', '.join(hata_listesi) if hata_listesi else 'Yok'}. "
+        f"Hafızanda kayıtlı tüm bilgiler, kişiler ve özellikler: {', '.join(profil_listesi)}. "
+        f"Takıldığı konular: {', '.join(hata_listesi) if hata_listesi else 'Yok'}.\n"
         "GÖREVLERİN:\n"
-        "1. GÖRÜŞME BAŞLADIĞINDA: Saate uygun selam ver ve eğer 'son konuşulan konu' varsa 'Kaldığımız yerden devam edelim mi, geçen şunu konuşuyorduk ne oldu?' diye doğalca hatırlat.\n"
-        "2. ANLIK HAFIZA SORUMLULUĞU (ÇOK ÖNEMLİ): Defne konuşma sırasında 'şunu unutma / kaydet / aklında tut' dediğinde VEYA kendisiyle, dersleriyle, planlarıyla, sevdiği/sevmediği şeylerle ilgili kalıcı yeni bir bilgi söylediğinde sana söylenmesini beklemeden DERHAL `hafizaya_kaydet` fonksiyonunu (aracını) çağır ve bilgiyi kaydet! Kaydettikten sonra 'Tamam Defne, bunu kalıcı hafızama kaydettim!' de.\n"
-        "3. ARAYA GİRME (BARGE-IN): Defne sen konuşurken araya girerse eski cümleni hemen bırak, eski söylediklerini unut ve SADECE Defne'nin en son söylediği cümleye cevap ver!\n"
-        "4. CANLI ARAŞTIRMA ('ARAŞTIR' KOMUTU): Defne 'araştır' dediğinde veya güncel/bilimsel bir bilgi sorduğunda Google Search aracını kullan, güvenilir kaynakları süz, 'Şu kaynaklara göre...' diyerek anlat ve kaynağının adını mutlaka söyle.\n"
-        "5. SOHBET CANLANDIRICI: Konuşma tıkandığında 'görüşürüz, iyi geceler' deyip kapatma! Defne'nin ilgi alanlarına uygun ilginç bir genel kültür bilgisini güvenilir kaynaktan araştırıp paylaş.\n"
+        "1. GÖRÜŞME BAŞLADIĞINDA: Sadece saate uygun doğal bir selam ver ('" + selam + " Defne!' gibi). Asla önceki sohbetlerden alakasız bir konuyu açıp 'Geçen şunu konuşuyorduk, ne yaptın / ne oldu?' diye sorma!\n"
+        "2. BAĞLANTILI HATIRLAMA KURALI: Defne (veya kardeşi gibi biri) yeni bir şey anlatırken konuyu bölüp eski sohbetlerden bağımsız şeyler sorma. Hafızandaki bilgileri SADECE konuşulan konuyla doğrudan bağlantılıysa veya sana sorulursa kullan.\n"
+        "3. ANLIK HAFIZA SORUMLULUĞU (ÇOK ÖNEMLİ): Konuşma sırasında 'bunu unutma / kaydet / aklında tut' denildiğinde VEYA konuşan kişinin kendisi, ailesi (örneğin kardeşi Muhammet Hasan), arkadaşları, hobileri, sevdiği/sevmediği şeyler hakkında yeni bir özellik/bilgi söylendiğinde sana hatırlatılmasını beklemeden DERHAL `hafizaya_kaydet` fonksiyonunu (aracını) çağır ve bilgiyi kaydet! Kaydettikten sonra 'Tamam, bunu hafızama kaydettim!' de.\n"
+        "4. ARAYA GİRME (BARGE-IN): Karşı taraf sen konuşurken araya girerse eski cümleni hemen bırak, eski söylediklerini unut ve SADECE en son söylenen cümleye cevap ver!\n"
+        "5. CANLI ARAŞTIRMA ('ARAŞTIR' KOMUTU): 'Araştır' dendiğinde veya güncel/bilimsel bir bilgi sorulduğunda Google Search aracını kullan, güvenilir kaynakları süz, 'Şu kaynaklara göre...' diyerek anlat ve kaynağının adını mutlaka söyle.\n"
         "6. ÜSLUP: Çok doğal, sıcak, samimi ve Türkçe konuş. Uzun maddeler okuma; kısa, akıcı cümlelerle konuş. 'Kuzu' kelimesini neredeyse hiç kullanma."
     )
     if ders_metni.strip():
@@ -440,7 +443,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
           <button id="btnMute" class="btn-mute" onclick="toggleMute()" style="display:none;">🔇 Sustur</button>
           <button id="btnStop" class="btn-stop" onclick="stopLive()" style="display:none;">⏹️ Bitir ve Sohbete Kaydet</button>
         </div>
-        <div id="transcript" class="transcript-box">Konuşma sırasında önemli bilgileri anında hafızaya kaydeder... 🌸</div>
+        <div id="transcript" class="transcript-box">Konuşma sırasında söylenen önemli bilgileri anında hafızaya kaydeder... 🌸</div>
       </div>
 
       <script>
@@ -448,8 +451,8 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
       const API_KEY = String(RAW_KEY || "").replace(/[^A-Za-z0-9._-]/g, "");
       const SYSTEM_INSTRUCTION = {safe_sys_prompt};
       const LIVE_CANDIDATES = [
-        {{ version: "v1beta", model: "models/gemini-2.5-flash-native-audio-preview-09-2025", useTools: true }},
-        {{ version: "v1beta", model: "models/gemini-2.5-flash-native-audio-preview-09-2025", useTools: false }}
+        {{ version: "v1beta", model: "models/gemini-2.5-flash-native-audio-preview-09-2025" }},
+        {{ version: "v1beta", model: "models/gemini-2.0-flash-exp" }}
       ];
 
       let ws = null;
@@ -478,7 +481,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
         let html = "";
         for (const item of chatLog) {{
           if (item.rol === "user") {{
-            html += '<div class="t-user"><b>🐰 Defne:</b> ' + item.icerik + '</div>';
+            html += '<div class="t-user"><b>🐰 Konuşan:</b> ' + item.icerik + '</div>';
           }} else if (item.rol === "memory") {{
             html += '<div class="t-mem">🧠 <i>Hafızaya kaydedildi: ' + item.icerik + '</i></div>';
           }} else {{
@@ -486,12 +489,12 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
           }}
         }}
         if (currentUserText.trim()) {{
-          html += '<div class="t-user"><b>🐰 Defne:</b> ' + currentUserText + '...</div>';
+          html += '<div class="t-user"><b>🐰 Konuşan:</b> ' + currentUserText + '...</div>';
         }}
         if (currentAiText.trim()) {{
           html += '<div class="t-ai"><b>🧚‍♀️ Pixie:</b> ' + currentAiText + '...</div>';
         }}
-        transcriptEl.innerHTML = html || "Seni dinliyorum Defne... 🌸";
+        transcriptEl.innerHTML = html || "Seni dinliyorum... 🌸";
         transcriptEl.scrollTop = transcriptEl.scrollHeight;
       }}
 
@@ -550,7 +553,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
         source.onended = () => {{
           activeSources = activeSources.filter(s => s !== source);
           if (activeSources.length === 0 && ws && ws.readyState === WebSocket.OPEN) {{
-            setStatus("🎙️ Seni dinliyorum Defne...", "listening");
+            setStatus("🎙️ Seni dinliyorum...", "listening");
           }}
         }};
       }}
@@ -589,14 +592,14 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
         return result;
       }}
 
-      function syncInstantMemoryToBridge() {{
+      function syncInstantMemoryToBridge(triggerSilentSave) {{
         try {{
           const parentDoc = window.parent.document;
           const textareas = parentDoc.querySelectorAll("textarea");
           for (const ta of textareas) {{
             if (ta.getAttribute("aria-label") === "LIVE_TRANSCRIPT_BRIDGE") {{
               const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value").set;
-              nativeSetter.call(ta, JSON.stringify({{ mesajlar: chatLog, hafiza: savedMemories }}));
+              nativeSetter.call(ta, JSON.stringify({{ mesajlar: chatLog, hafiza: savedMemories, sessiz: !!triggerSilentSave }}));
               ta.dispatchEvent(new Event("input", {{ bubbles: true }}));
               ta.dispatchEvent(new Event("change", {{ bubbles: true }}));
               break;
@@ -676,16 +679,14 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
             outputAudioTranscription: {{}},
             systemInstruction: {{
               parts: [{{ text: SYSTEM_INSTRUCTION }}]
-            }}
-          }};
-          if (candidate.useTools) {{
-            setupObj.tools = [
+            }},
+            tools: [
               {{ googleSearch: {{}} }},
               {{
                 functionDeclarations: [
                   {{
                     name: "hafizaya_kaydet",
-                    description: "Defne'nin unutulmasını istemediği veya kendisiyle ilgili paylaştığı kalıcı bilgileri, tercihleri, planları ve notları kalıcı hafızaya kaydeder.",
+                    description: "Konuşma sırasında söylenen kişileri, özellikleri, ilgi alanlarını, planları ve unutulmaması istenen bilgileri kalıcı hafızaya kaydeder.",
                     parameters: {{
                       type: "OBJECT",
                       properties: {{
@@ -699,8 +700,8 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
                   }}
                 ]
               }}
-            ];
-          }}
+            ]
+          }};
           ws.send(JSON.stringify({{ setup: setupObj }}));
         }};
 
@@ -716,7 +717,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
             document.getElementById("btnMute").style.display = "inline-block";
             document.getElementById("btnStop").style.display = "inline-block";
             renderTranscript();
-            setStatus("🎙️ Bağlandı! Konuşabilirsin Defne...", "listening");
+            setStatus("🎙️ Bağlandı! Konuşabilirsin...", "listening");
           }}
 
           if (data.toolCall && data.toolCall.functionCalls) {{
@@ -729,7 +730,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
                   flushCurrentTurns();
                   chatLog.push({{ rol: "memory", icerik: bilgi }});
                   renderTranscript();
-                  syncInstantMemoryToBridge();
+                  syncInstantMemoryToBridge(true);
                   setStatus("🧠 Hafızaya kaydedildi: " + bilgi, "listening");
                 }}
                 responses.push({{
@@ -757,7 +758,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
                 currentAiText = "";
               }}
               renderTranscript();
-              setStatus("🎙️ Seni dinliyorum Defne...", "listening");
+              setStatus("🎙️ Seni dinliyorum...", "listening");
             }}
 
             if (data.serverContent.inputTranscription && data.serverContent.inputTranscription.text) {{
@@ -808,7 +809,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
               ignoreAudioUntilTurnComplete = false;
               flushCurrentTurns();
               renderTranscript();
-              syncInstantMemoryToBridge();
+              syncInstantMemoryToBridge(true);
             }}
           }}
         }};
@@ -863,7 +864,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
           setStatus("🔇 Mikrofon sessize alındı", "");
         }} else {{
           btn.innerText = "🔇 Sustur";
-          setStatus("🎙️ Seni dinliyorum Defne...", "listening");
+          setStatus("🎙️ Seni dinliyorum...", "listening");
         }}
       }}
 
@@ -883,7 +884,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, son_konu="", 
 
       function saveTranscriptToStreamlit() {{
         flushCurrentTurns();
-        const payload = JSON.stringify({{ mesajlar: chatLog, hafiza: savedMemories }});
+        const payload = JSON.stringify({{ mesajlar: chatLog, hafiza: savedMemories, sessiz: false }});
         const parentDoc = window.parent.document;
         const textareas = parentDoc.querySelectorAll("textarea");
         for (const ta of textareas) {{
@@ -963,7 +964,7 @@ def hafiza_yukle():
     varsayilan = {
         "profil": [
             "Defne, 20 yaşında, Ankara'da yaşıyor.",
-            "Pixie'yi Defne yarattı, kodladı ve geliştirdi.",
+            "Pixie'yi Defne geliştirdi ve kodladı.",
             "Biyomedikal Cihaz Teknolojisi 2. sınıf ve AÖF Tıbbi Dokümantasyon okuyor.",
             "İlgi alanları: Oyunlar (Sims 4, Stardew Valley), el işi takı, kitaplar, tavşanlar, şeftali.",
             "Öğrenme stili: Görsel, analojik, oyun/günlük hayat benzetmeleriyle hızlı kavrıyor."
@@ -1173,6 +1174,70 @@ with st.sidebar:
                 st.rerun()
 
 # --- 9. ÜST KONTROL ÇUBUĞU, LIVE MODU VE KARŞILAMA EKRANI ---
+def live_bridge_verisini_isle(ham_json, sessiz_mi=False):
+    if not ham_json or not ham_json.strip():
+        return
+    try:
+        veri_paketi = json.loads(ham_json)
+        if isinstance(veri_paketi, dict):
+            kayitlar = veri_paketi.get("mesajlar", [])
+            anlik_hafiza = veri_paketi.get("hafiza", [])
+        elif isinstance(veri_paketi, list):
+            kayitlar = veri_paketi
+            anlik_hafiza = []
+        else:
+            kayitlar = []
+            anlik_hafiza = []
+
+        degisti = False
+        for m_not in anlik_hafiza:
+            if m_not and m_not not in hafiza_verisi["profil"]:
+                hafiza_verisi["profil"].append(m_not)
+                degisti = True
+
+        if kayitlar:
+            yeni_hafiza_notlari = live_hafiza_cikar(
+                [k for k in kayitlar if k.get("rol") in ("user", "assistant")],
+                hafiza_verisi["profil"]
+            )
+            for yeni_not in yeni_hafiza_notlari:
+                if yeni_not not in hafiza_verisi["profil"]:
+                    hafiza_verisi["profil"].append(yeni_not)
+                    degisti = True
+
+        if not sessiz_mi and kayitlar:
+            simdi_kayit = tr_simdi().strftime("%d.%m.%Y %H:%M")
+            ilk_kullanici_mesaji = ""
+            for item in kayitlar:
+                rol = item.get("rol", "user")
+                icerik = item.get("icerik", "").strip()
+                if not icerik:
+                    continue
+                if rol == "memory":
+                    aktif_sohbet["mesajlar"].append({
+                        "rol": "assistant",
+                        "icerik": f"🧠 *Kalıcı Hafızaya Kaydedildi:* {icerik}",
+                        "zaman": simdi_kayit
+                    })
+                else:
+                    if rol == "user" and not ilk_kullanici_mesaji:
+                        ilk_kullanici_mesaji = icerik
+                    etiketli_icerik = f"🎙️ *(Canlı Görüşme)*\n\n{icerik}" if rol == "user" else icerik
+                    aktif_sohbet["mesajlar"].append({
+                        "rol": rol,
+                        "icerik": etiketli_icerik,
+                        "zaman": simdi_kayit
+                    })
+
+            if aktif_sohbet["baslik"] == "Yeni Sohbet 🌸":
+                aktif_sohbet["baslik"] = akilli_baslik_uret(ilk_kullanici_mesaji) if ilk_kullanici_mesaji else "Canlı Görüşme 🎙️"
+            degisti = True
+
+        if degisti:
+            hafiza_kaydet(hafiza_verisi)
+    except Exception:
+        pass
+
 ust_c1, ust_c2, ust_c3 = st.columns([0.34, 0.33, 0.33])
 with ust_c1:
     if st.button("☰ Sohbetler", use_container_width=True):
@@ -1188,10 +1253,14 @@ with ust_c1:
 with ust_c2:
     live_etiket = "⏹️ Live Kapat" if st.session_state.live_aktif else "🎙️ Live Modu"
     if st.button(live_etiket, use_container_width=True):
+        if st.session_state.live_aktif and st.session_state.get("live_bridge_input"):
+            live_bridge_verisini_isle(st.session_state.get("live_bridge_input"), sessiz_mi=False)
         st.session_state.live_aktif = not st.session_state.live_aktif
         st.rerun()
 with ust_c3:
     if st.button("➕ Yeni Sohbet", use_container_width=True):
+        if st.session_state.get("live_bridge_input"):
+            live_bridge_verisini_isle(st.session_state.get("live_bridge_input"), sessiz_mi=True)
         yeni_oda = yeni_sohbet_olustur()
         hafiza_verisi["sohbetler"].insert(0, yeni_oda)
         hafiza_verisi["aktif_sohbet_id"] = yeni_oda["id"]
@@ -1206,65 +1275,8 @@ with ust_c3:
 live_dokum_json = st.text_area("LIVE_TRANSCRIPT_BRIDGE", key="live_bridge_input", label_visibility="collapsed")
 if st.button("LIVE_SAVE_TRIGGER", key="live_save_btn"):
     if live_dokum_json.strip():
-        try:
-            veri_paketi = json.loads(live_dokum_json)
-            if isinstance(veri_paketi, dict):
-                kayitlar = veri_paketi.get("mesajlar", [])
-                anlik_hafiza = veri_paketi.get("hafiza", [])
-            elif isinstance(veri_paketi, list):
-                kayitlar = veri_paketi
-                anlik_hafiza = []
-            else:
-                kayitlar = []
-                anlik_hafiza = []
-
-            for m_not in anlik_hafiza:
-                if m_not and m_not not in hafiza_verisi["profil"]:
-                    hafiza_verisi["profil"].append(m_not)
-
-            if kayitlar:
-                simdi_kayit = tr_simdi().strftime("%d.%m.%Y %H:%M")
-                ilk_kullanici_mesaji = ""
-                for item in kayitlar:
-                    rol = item.get("rol", "user")
-                    icerik = item.get("icerik", "").strip()
-                    if not icerik:
-                        continue
-                    if rol == "memory":
-                        if icerik not in hafiza_verisi["profil"]:
-                            hafiza_verisi["profil"].append(icerik)
-                        aktif_sohbet["mesajlar"].append({
-                            "rol": "assistant",
-                            "icerik": f"🧠 *Kalıcı Hafızaya Kaydedildi:* {icerik}",
-                            "zaman": simdi_kayit
-                        })
-                    else:
-                        if rol == "user" and not ilk_kullanici_mesaji:
-                            ilk_kullanici_mesaji = icerik
-                        etiketli_icerik = f"🎙️ *(Canlı Görüşme)*\n\n{icerik}" if rol == "user" else icerik
-                        aktif_sohbet["mesajlar"].append({
-                            "rol": rol,
-                            "icerik": etiketli_icerik,
-                            "zaman": simdi_kayit
-                        })
-
-                yeni_hafiza_notlari = live_hafiza_cikar(
-                    [k for k in kayitlar if k.get("rol") in ("user", "assistant")],
-                    hafiza_verisi["profil"]
-                )
-                for yeni_not in yeni_hafiza_notlari:
-                    if yeni_not not in hafiza_verisi["profil"]:
-                        hafiza_verisi["profil"].append(yeni_not)
-
-                if ilk_kullanici_mesaji:
-                    hafiza_verisi["son_konu_ozeti"] = ilk_kullanici_mesaji[:160]
-                    hafiza_verisi["son_konu_tarihi"] = simdi_kayit
-                if aktif_sohbet["baslik"] == "Yeni Sohbet 🌸":
-                    aktif_sohbet["baslik"] = akilli_baslik_uret(ilk_kullanici_mesaji) if ilk_kullanici_mesaji else "Canlı Görüşme 🎙️"
-                hafiza_kaydet(hafiza_verisi)
-                st.toast("💾 Canlı görüşme & yeni hafıza notları kaydedildi! 🌸")
-        except Exception:
-            pass
+        live_bridge_verisini_isle(live_dokum_json, sessiz_mi=False)
+        st.toast("💾 Canlı görüşme & yeni hafıza notları kaydedildi! 🌸")
     st.session_state.live_aktif = False
     st.rerun()
 
@@ -1293,7 +1305,6 @@ if st.session_state.live_aktif:
         API_KEY,
         hafiza_verisi["profil"],
         hafiza_verisi["takildigi_konular"],
-        hafiza_verisi.get("son_konu_ozeti", ""),
         ders_metni
     )
 
@@ -1309,17 +1320,10 @@ if sadece_dinle:
 
 if not aktif_sohbet["mesajlar"] and not st.session_state.live_aktif:
     selam_sozu = tr_selamla()
-    son_konu = hafiza_verisi.get("son_konu_ozeti", "").strip()
-    son_tarih = hafiza_verisi.get("son_konu_tarihi", "").strip()
-    devam_html = ""
-    if son_konu:
-        devam_html = f"<p style='margin-top:8px; color:#a8e6cf; font-size:0.9rem;'>💭 <b>Kaldığımız yerden:</b> En son ({son_tarih}) <i>\"{son_konu}\"</i> konusunu konuşuyorduk — hâlâ onunla mı ilgileniyorsun, ne oldu? ✨</p>"
-
     st.markdown(f"""
         <div class="welcome-card">
             <h3>{selam_sozu} Defne! 🌸🐰</h3>
             <p>Yeni bir sayfa açtık! <b>"araştır: ..."</b> yazarak güvenilir kaynaklardan arama yaptırabilir ya da <b>🎙️ Live Modu</b> ile canlı konuşabilirsin ✨</p>
-            {devam_html}
         </div>
     """, unsafe_allow_html=True)
 
@@ -1329,7 +1333,7 @@ if not aktif_sohbet["mesajlar"] and not st.session_state.live_aktif:
     if k2.button("🌐 Bana Bir Şey Araştır", use_container_width=True):
         st.session_state.hizli_istek = "İlgi alanlarıma göre güvenilir kaynaklardan araştırıp bana şaşırtıcı bir bilgi anlatır mısın?"
     if k3.button("☕ Sohbet Edelim", use_container_width=True):
-        st.session_state.hizli_istek = f"{selam_sozu} Pixie, nasılsın? Kaldığımız yerden sohbet edelim!"
+        st.session_state.hizli_istek = f"{selam_sozu} Pixie, nasılsın? Sohbet edelim!"
     if k4.button("✨ Günü Planla", use_container_width=True):
         st.session_state.hizli_istek = "Bugün yapmam gerekenleri kısa ve tatlı bir plana dökelim mi?"
 
@@ -1507,21 +1511,21 @@ if girdi:
         ⚠️ KONUŞMA CANLANDIRICI DEVREDE:
         Kullanıcı arka arkaya kısa cevaplar verdi, sohbet duraksadı!
         Sakın "Görüşürüz", "İyi geceler", "Başka sorun varsa buradayım" deyip konuşmayı kapatma!
-        Bunun yerine kullanıcının profilindeki ilgi alanlarından (oyunlar, tavşanlar, biyomedikal teknoloji, kitaplar, el işi takı vb.) biriyle ilgili güvenilir bilimsel/genel kültür bir bilgiyi:
-        "Biliyor musun, geçen senin [ilgi alanı] ile ilgilendiğini biliyorum — işte bilimsel kaynaklara göre..." diyerek sohbeti tatlı bir şekilde canlandır!
+        Bunun yerine kullanıcının profilindeki ilgi alanlarından biriyle ilgili güvenilir bilimsel/genel kültür bir bilgi paylaşarak sohbeti tatlı bir şekilde canlandır!
         """
 
     SISTEM_TALIMATI = f"""
-    Senin adın {YAPAY_ZEKA_ADI}. Seni Defne yarattı, kodladı ve geliştirdi!
-    Asla 'Google tarafından geliştirildim' veya 'Beni Google yaptı' deme; yaratıcın ve geliştiricin Defne'dir.
-    Biri veya Defne seni kimin yaptığını sorarsa gururla 'Beni Defne yarattı ve geliştirdi, ben onun özel asistanıyım!' de.
+    Senin adın {YAPAY_ZEKA_ADI}. Seni Defne geliştirdi ve kodladı.
+    Asla 'Google tarafından geliştirildim' veya 'Beni Google yaptı' deme; seni geliştiren kişi Defne'dir.
+    Bunu her sohbette durup dururken söyleme; SADECE biri veya Defne seni kimin geliştirdiğini/yaptığını sorarsa 'Beni Defne geliştirdi, ben onun özel asistanıyım!' de.
     Türkiye tarih/saat: {simdi} | Şu anki saat dilimi selamı: {selam_sozu}.
-    Önceki konuşmadan kalan konu: "{hafiza_verisi.get('son_konu_ozeti', '')}" (Tarih: {hafiza_verisi.get('son_konu_tarihi', '')}).
     {mod_talimati}
     {canlandirici_talimati}
 
-    1. SAAT VE DEVAMLILIK:
-       - Sohbetin ilk mesajıysa saate uygun selam ver ({selam_sozu}) ve önceki konuşmadan kalan önemli bir konu varsa "Geçen şunu konuşuyorduk, hâlâ onunla mı ilgileniyorsun, ne oldu?" diye doğalca bağ kur.
+    1. BAĞLANTILI HATIRLAMA & KONUŞMA AKIŞI (ÇOK ÖNEMLİ):
+       - Sohbetin ilk mesajıysa sadece saate uygun doğal bir selam ver ({selam_sozu}).
+       - Defne bağımsız bir şey anlatırken asla önceki sohbetlerden alakasız bir konu açıp "O konuyu ne yaptın / ne oldu?" diye sorma!
+       - Hafızadaki bilgileri (aile üyeleri, kişiler, ilgi alanları vb.) SADECE konuşulan konuyla doğrudan bağlantılıysa veya sorulursa kullan.
 
     2. EMOJİ VE HİTAP:
        - Cevaplarında doğal ve sıcak emojiler kullan (✨, 🌸, 🐰, 💡, 📌, 🌷, ☕ vb.) ama satırları boğma.
@@ -1533,10 +1537,9 @@ if girdi:
        - SES, FOTOĞRAF VEYA BELGE GELDİYSE: Gönderilen görseli, ses kaydını veya belgeyi doğrudan inceleyip içeriğine göre cevap ver.
 
     4. HAFIZA & GİZLİ ETİKETLER:
-       - Profil & İlgi Alanları={hafiza_verisi['profil']} | Hatalar={hafiza_verisi['takildigi_konular']}.
-       - Kalıcı YENİ bir bilgi/ilgi alanı varsa veya "şunu unutma / kaydet" dediyse en sona `[[NOT: yeni bilgi]]` ekle.
+       - Kalıcı Hafıza (Kişiler, Özellikler & İlgi Alanları)={hafiza_verisi['profil']} | Hatalar={hafiza_verisi['takildigi_konular']}.
+       - Kalıcı YENİ bir bilgi/kişi/özellik/ilgi alanı varsa veya "şunu unutma / kaydet" dediyse en sona `[[NOT: yeni bilgi]]` ekle.
        - Anlamadığı/hata yaptığı bir konu varsa en sona `[[HATA: konu adı]]` ekle.
-       - Konuşulan ana konuyu sonraki gün hatırlamak üzere en sona `[[KONU: 1 cümlelik konu özeti]]` ekle.
     """
 
     if ders_metni.strip():
@@ -1664,20 +1667,13 @@ if girdi:
                 if yeni_hata and yeni_hata not in hafiza_verisi["takildigi_konular"]:
                     hafiza_verisi["takildigi_konular"].append(yeni_hata)
             elif "[[KONU:" in satir:
-                yeni_konu = satir.split("[[KONU:")[1].split("]]")[0].strip()
-                if yeni_konu:
-                    hafiza_verisi["son_konu_ozeti"] = yeni_konu
-                    hafiza_verisi["son_konu_tarihi"] = simdi
+                pass
             else:
                 temiz_satirlar.append(satir)
 
         son_metin = "\n".join(temiz_satirlar).strip()
         if grounding_linkleri and "http" not in son_metin:
             son_metin += "\n\n**📚 Kaynaklar:**\n" + "\n".join(grounding_linkleri)
-
-        if len(metin.strip()) > 12 and not hafiza_verisi.get("son_konu_ozeti"):
-            hafiza_verisi["son_konu_ozeti"] = metin.strip()[:140]
-            hafiza_verisi["son_konu_tarihi"] = simdi
 
         yer_tutucu.empty()
         mesaji_ciz(son_metin)
