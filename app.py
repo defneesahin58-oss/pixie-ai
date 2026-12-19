@@ -8,7 +8,6 @@ import streamlit as st
 import streamlit.components.v1 as components
 from google import genai
 from google.genai import types
-from pypdf import PdfReader
 import edge_tts
 
 from config import (
@@ -38,6 +37,7 @@ from memory import (
     hafiza_yukle,
     aktif_sohbeti_bul,
 )
+from rag import DERSLER, pdf_veya_txt_parcala, notlarda_ara, rag_baglami_olustur
 from live.panel import gemini_ephemeral_token_uret, canli_sohbet_paneli_ciz
 
 logging.basicConfig(level=logging.INFO)
@@ -94,12 +94,8 @@ def aktif_modelleri_getir_v2(_api_key):
 MODELLER = aktif_modelleri_getir_v2(API_KEY)
 
 @st.cache_data(show_spinner=False)
-def pdf_veya_txt_oku(dosya_baytlari, dosya_adi):
-    import io
-    if dosya_adi.endswith(".pdf"):
-        okuyucu = PdfReader(io.BytesIO(dosya_baytlari))
-        return "\n".join((sayfa.extract_text() or "") for sayfa in okuyucu.pages)
-    return dosya_baytlari.decode("utf-8", errors="ignore")
+def dosya_parcala_cached(dosya_baytlari, dosya_adi, ders_adi):
+    return pdf_veya_txt_parcala(dosya_baytlari, dosya_adi, ders_adi)
 
 # --- 2. TEMA CSS ---
 st.markdown("""
@@ -307,13 +303,20 @@ with st.sidebar:
     otomatik_seslendir = st.toggle("🔊 Cevapları Otomatik Seslendir", value=False)
 
     st.divider()
-    st.header("📚 Sabit Ders Notları")
-    yuklenen_dosyalar = st.file_uploader("Kalıcı not yükle", type=["pdf", "txt"], accept_multiple_files=True, label_visibility="collapsed")
-    ders_metni = ""
+    st.header("📚 Ders Notları (RAG)")
+    secili_ders = st.selectbox("🎯 Aktif Ders Filtresi", DERSLER)
+    yuklenen_dosyalar = st.file_uploader(
+        "Seçili derse not yükle (PDF/TXT)",
+        type=["pdf", "txt"],
+        accept_multiple_files=True,
+        label_visibility="collapsed"
+    )
+    not_parcalari = []
     if yuklenen_dosyalar:
+        kayit_dersi = secili_ders if secili_ders != "📚 Tümü" else "📝 Genel Ders Notları"
         for d in yuklenen_dosyalar:
-            ders_metni += pdf_veya_txt_oku(d.getvalue(), d.name) + "\n"
-        st.success(f"📑 {len(yuklenen_dosyalar)} sabit ders notu aktif.")
+            not_parcalari.extend(dosya_parcala_cached(d.getvalue(), d.name, kayit_dersi))
+        st.success(f"📑 {len(yuklenen_dosyalar)} dosya, {len(not_parcalari)} aranabilir parçaya bölündü.")
 
     st.divider()
     st.header("🧠 Hafıza Paneli")
@@ -360,11 +363,12 @@ if u3.button("➕ Yeni Sohbet", use_container_width=True):
     st.rerun()
 
 if st.session_state.live_aktif:
+    live_ders_ozeti = rag_baglami_olustur(not_parcalari[:5]) if not_parcalari else ""
     canli_sohbet_paneli_ciz(
         gemini_ephemeral_token_uret(client),
         hafiza_verisi["profil"],
         hafiza_verisi["takildigi_konular"],
-        ders_metni,
+        live_ders_ozeti,
         SUPABASE_URL,
         SUPABASE_KEY,
         aktif_sohbet["id"],
@@ -450,9 +454,12 @@ if girdi:
     st.session_state.anlatim_sayaci = min(st.session_state.anlatim_sayaci + 1, 3) if any(k in mesaj_kucuk for k in ANLAMAMA_TETIKLEYICILERI) else 0
     mod_t = "SINAV MODU: Net ol." if "Sınav" in ruh_hali else ("SOHBET MODU: Sıcak ve bol emojili ol." if "Kahve" in ruh_hali else "OTOMATİK MOD.")
 
+    ilgili_parcalar = notlarda_ara(metin, not_parcalari, secili_ders, top_k=4)
+    aktif_ders_metni = rag_baglami_olustur(ilgili_parcalar)
+
     SISTEM_TALIMATI = sohbet_sistem_talimati(
         simdi, selam_sozu, mod_t, "", STRATEJI_HARITASI[st.session_state.anlatim_sayaci],
-        hafiza_verisi["profil"], hafiza_verisi["takildigi_konular"], ders_metni
+        hafiza_verisi["profil"], hafiza_verisi["takildigi_konular"], aktif_ders_metni
     )
 
     with st.chat_message("assistant", avatar="🧚‍♀️"):
