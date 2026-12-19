@@ -1,5 +1,6 @@
 import os
 import re
+import html
 import json
 import uuid
 import random
@@ -87,6 +88,19 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="collapsed"
 )
+
+# --- GÜVENLİK: ŞİFRE KAPISI ---
+APP_PASSWORD = gizli_anahtar_al("APP_PASSWORD")
+if APP_PASSWORD and not st.session_state.get("giris_yapildi", False):
+    st.markdown("<h2 style='text-align:center; color:#ff9ec2; margin-top:4rem;'>🧚‍♀️ Pixie Giriş</h2>", unsafe_allow_html=True)
+    girilen_sifre = st.text_input("Devam etmek için şifreni gir:", type="password")
+    if st.button("Giriş Yap", use_container_width=True):
+        if girilen_sifre == APP_PASSWORD:
+            st.session_state.giris_yapildi = True
+            st.rerun()
+        else:
+            st.error("❌ Şifre hatalı, tekrar dene!")
+    st.stop()
 
 st.markdown("""
     <style>
@@ -292,7 +306,23 @@ def live_hafiza_cikar(kayitlar, mevcut_profil):
             continue
     return []
 
-# --- 5. GERÇEK ZAMANLI GEMINI LIVE BİLEŞENİ (DOĞRUDAN SUPABASE KAYITLI) ---
+# --- 5. EPHEMERAL TOKEN & GERÇEK ZAMANLI GEMINI LIVE BİLEŞENİ ---
+def gemini_ephemeral_token_uret():
+    """Live Modu için tarayıcıya gerçek API anahtarı yerine kısa ömürlü token üretir."""
+    try:
+        token = client.auth_tokens.create(
+            config={
+                "uses": 1,
+                "expire_time": (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat(),
+                "new_session_expire_time": (datetime.now(timezone.utc) + timedelta(minutes=2)).isoformat(),
+            }
+        )
+        if getattr(token, "name", None):
+            return token.name
+    except Exception:
+        pass
+    return API_KEY
+
 def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni="", supabase_url="", supabase_key="", aktif_sohbet_id=""):
     simdi_str = tr_simdi().strftime("%d.%m.%Y %H:%M")
     selam = tr_selamla()
@@ -408,7 +438,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
       }}
       .t-user {{ color: #a8e6cf; margin-bottom: 4px; }}
       .t-ai {{ color: #ffb6d1; margin-bottom: 6px; }}
-      .t-mem {{ color: #ffe082; font-size: 0.82rem; margin-bottom: 5px; font-weight: 600; }}
+      .t-mem {{ color: #ffe082; font-size: 0.82rem; margin-bottom: 5px; font-weight: 600; font-style: italic; }}
       select, button {{
         border-radius: 12px;
         padding: 8px 13px;
@@ -457,7 +487,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
 
       <script>
       const RAW_KEY = {safe_api_key};
-      const API_KEY = String(RAW_KEY || "").replace(/[^A-Za-z0-9._-]/g, "");
+      const API_KEY = String(RAW_KEY || "").replace(/[^A-Za-z0-9._/-]/g, "");
       const SYSTEM_INSTRUCTION = {safe_sys_prompt};
       const SB_URL = {safe_sb_url};
       const SB_KEY = {safe_sb_key};
@@ -580,24 +610,36 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
         return sbSyncQueue;
       }}
 
+      function appendLine(cls, label, text) {{
+        const div = document.createElement("div");
+        div.className = cls;
+        const b = document.createElement("b");
+        b.textContent = label + " ";
+        div.appendChild(b);
+        div.appendChild(document.createTextNode(text));
+        transcriptEl.appendChild(div);
+      }}
+
       function renderTranscript() {{
-        let html = "";
+        transcriptEl.innerHTML = "";
         for (const item of chatLog) {{
           if (item.rol === "user") {{
-            html += '<div class="t-user"><b>🐰 Konuşan:</b> ' + item.icerik + '</div>';
+            appendLine("t-user", "🐰 Konuşan:", item.icerik);
           }} else if (item.rol === "memory") {{
-            html += '<div class="t-mem">🧠 <i>Buluta kaydedildi: ' + item.icerik + '</i></div>';
+            appendLine("t-mem", "🧠 Buluta kaydedildi:", item.icerik);
           }} else {{
-            html += '<div class="t-ai"><b>🧚‍♀️ Pixie:</b> ' + item.icerik + '</div>';
+            appendLine("t-ai", "🧚‍♀️ Pixie:", item.icerik);
           }}
         }}
         if (currentUserText.trim()) {{
-          html += '<div class="t-user"><b>🐰 Konuşan:</b> ' + currentUserText + '...</div>';
+          appendLine("t-user", "🐰 Konuşan:", currentUserText + "...");
         }}
         if (currentAiText.trim()) {{
-          html += '<div class="t-ai"><b>🧚‍♀️ Pixie:</b> ' + currentAiText + '...</div>';
+          appendLine("t-ai", "🧚‍♀️ Pixie:", currentAiText + "...");
         }}
-        transcriptEl.innerHTML = html || "Seni dinliyorum... 🌸";
+        if (!transcriptEl.hasChildNodes()) {{
+          transcriptEl.textContent = "Seni dinliyorum... 🌸";
+        }}
         transcriptEl.scrollTop = transcriptEl.scrollHeight;
       }}
 
@@ -613,7 +655,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
       }}
 
       function setStatus(msg, state) {{
-        statusEl.innerText = msg;
+        statusEl.textContent = msg;
         orbEl.className = "orb " + (state || "");
       }}
 
@@ -952,10 +994,10 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
         isMuted = !isMuted;
         const btn = document.getElementById("btnMute");
         if (isMuted) {{
-          btn.innerText = "🎙️ Sesi Aç";
+          btn.textContent = "🎙️ Sesi Aç";
           setStatus("🔇 Mikrofon sessize alındı", "");
         }} else {{
-          btn.innerText = "🔇 Sustur";
+          btn.textContent = "🔇 Sustur";
           setStatus("🎙️ Seni dinliyorum...", "listening");
         }}
       }}
@@ -1363,8 +1405,9 @@ with ust_c3:
         st.rerun()
 
 if st.session_state.live_aktif:
+    canli_token = gemini_ephemeral_token_uret()
     canli_sohbet_paneli_ciz(
-        API_KEY,
+        canli_token,
         hafiza_verisi["profil"],
         hafiza_verisi["takildigi_konular"],
         ders_metni,
@@ -1375,8 +1418,8 @@ if st.session_state.live_aktif:
 
 st.markdown(f"""
     <div class="pixie-header">
-        <p class="pixie-title">🧚‍♀️ {YAPAY_ZEKA_ADI} • {aktif_sohbet['baslik']}</p>
-        <p class="pixie-subtitle">{st.session_state.gunun_notu}</p>
+        <p class="pixie-title">🧚‍♀️ {html.escape(YAPAY_ZEKA_ADI)} • {html.escape(aktif_sohbet['baslik'])}</p>
+        <p class="pixie-subtitle">{html.escape(st.session_state.gunun_notu)}</p>
     </div>
 """, unsafe_allow_html=True)
 
