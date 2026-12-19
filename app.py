@@ -329,7 +329,18 @@ with st.sidebar:
 # --- 6. ÜST BAR, LIVE PANEL & BAŞLIK ---
 u1, u2, u3 = st.columns([0.34, 0.33, 0.33])
 if u1.button("☰ Sohbetler", use_container_width=True):
-    components.html("<script>const b=window.parent.document.querySelector('[data-testid=\"stSidebarCollapsedControl\"] button,[data-testid=\"collapsedControl\"] button');if(b)b.click();</script>", height=0)
+    components.html("""
+        <script>
+        const doc = window.parent.document;
+        const btn = doc.querySelector('[data-testid="stSidebarCollapsedControl"] button')
+                 || doc.querySelector('[data-testid="collapsedControl"] button')
+                 || doc.querySelector('[data-testid="stExpandSidebarButton"]')
+                 || doc.querySelector('header button[kind="header"]')
+                 || doc.querySelector('header button');
+        if (btn) btn.click();
+        </script>
+    """, height=0)
+
 if u2.button("⏹️ Live Kapat" if st.session_state.live_aktif else "🎙️ Live Modu", use_container_width=True):
     if st.session_state.live_aktif:
         hafiza_verisi = hafiza_yukle(zorla_buluttan=True)
