@@ -7,6 +7,7 @@ import random
 import asyncio
 import urllib.request
 import urllib.error
+from urllib.parse import quote
 from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 import streamlit as st
@@ -323,7 +324,7 @@ def gemini_ephemeral_token_uret():
         pass
     return API_KEY
 
-def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni="", supabase_url="", supabase_key="", aktif_sohbet_id=""):
+def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni="", supabase_url="", supabase_key="", aktif_sohbet_id="", aktif_sohbet_baslik=""):
     simdi_str = tr_simdi().strftime("%d.%m.%Y %H:%M")
     selam = tr_selamla()
 
@@ -351,6 +352,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
     safe_sb_url = json.dumps(supabase_url)
     safe_sb_key = json.dumps(supabase_key)
     safe_sohbet_id = json.dumps(aktif_sohbet_id)
+    safe_sohbet_baslik = json.dumps(aktif_sohbet_baslik)
 
     live_html = f"""
     <!DOCTYPE html>
@@ -469,7 +471,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
     </head>
     <body>
       <div class="live-box">
-        <div style="font-weight:700; color:#ff9ec2; font-size:1.0rem;">🧚‍♀️ Pixie Canlı Sesli Görüşme (☁️ Doğrudan Bulut Kayıt Aktif)</div>
+        <div style="font-weight:700; color:#ff9ec2; font-size:1.0rem;">🧚‍♀️ Pixie Canlı Sesli Görüşme (☁️ INSERT Tabanlı Bulut Kayıt)</div>
         <div class="orb-wrap"><div id="orb" class="orb">🧚‍♀️</div></div>
         <div id="status" class="status-text">Hazır! Başlamak için "Görüşmeyi Başlat"a dokun ✨</div>
         <div class="controls">
@@ -482,7 +484,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
           <button id="btnMute" class="btn-mute" onclick="toggleMute()" style="display:none;">🔇 Sustur</button>
           <button id="btnStop" class="btn-stop" onclick="stopLive()" style="display:none;">⏹️ Bitir ve Sohbete Kaydet</button>
         </div>
-        <div id="transcript" class="transcript-box">Konuşmalar ve söylenen önemli bilgiler anında doğrudan buluta kaydedilir... 🌸</div>
+        <div id="transcript" class="transcript-box">Konuşmalar ve önemli bilgiler doğrudan messages / memories tablolarına kaydedilir... 🌸</div>
       </div>
 
       <script>
@@ -492,6 +494,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
       const SB_URL = {safe_sb_url};
       const SB_KEY = {safe_sb_key};
       const AKTIF_SOHBET_ID = {safe_sohbet_id};
+      let baslikGuncellendi = {json.dumps(aktif_sohbet_baslik != "Yeni Sohbet 🌸")};
 
       const LIVE_CANDIDATES = [
         {{ version: "v1beta", model: "models/gemini-2.5-flash-native-audio-preview-09-2025" }},
@@ -536,75 +539,67 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
         if (!SB_URL || !SB_KEY) return Promise.resolve();
         sbSyncQueue = sbSyncQueue.then(async () => {{
           try {{
-            const getRes = await fetch(SB_URL + "/rest/v1/pixie_hafiza?id=eq.defne_ana_hafiza&select=veri", {{
-              headers: {{
-                "apikey": SB_KEY,
-                "Authorization": "Bearer " + SB_KEY,
-                "Accept": "application/json"
-              }}
-            }});
-            const rows = await getRes.json();
-            if (!rows || !rows.length || !rows[0].veri) return;
+            const headers = {{
+              "apikey": SB_KEY,
+              "Authorization": "Bearer " + SB_KEY,
+              "Content-Type": "application/json",
+              "Prefer": "return=minimal"
+            }};
 
-            let veri = rows[0].veri;
-            let degisti = false;
-
-            if (newMemoryNote && Array.isArray(veri.profil) && !veri.profil.includes(newMemoryNote)) {{
-              veri.profil.push(newMemoryNote);
-              degisti = true;
-            }}
-
-            if (includeMessages && Array.isArray(veri.sohbetler) && veri.sohbetler.length > 0) {{
-              let hedefSohbet = veri.sohbetler.find(s => s.id === AKTIF_SOHBET_ID) || veri.sohbetler[0];
-              if (hedefSohbet && Array.isArray(hedefSohbet.mesajlar)) {{
-                const nowStr = formatTrNow();
-                while (syncedMessageCount < chatLog.length) {{
-                  const item = chatLog[syncedMessageCount];
-                  syncedMessageCount++;
-                  if (!item || !item.icerik || !item.icerik.trim()) continue;
-                  if (item.rol === "memory") {{
-                    hedefSohbet.mesajlar.push({{
-                      rol: "assistant",
-                      icerik: "🧠 *Bulut Hafızaya Kaydedildi:* " + item.icerik.trim(),
-                      zaman: nowStr
-                    }});
-                  }} else {{
-                    const icerikMetni = item.rol === "user"
-                      ? ("🎙️ *(Canlı Görüşme)*\\n\\n" + item.icerik.trim())
-                      : item.icerik.trim();
-                    hedefSohbet.mesajlar.push({{
-                      rol: item.rol,
-                      icerik: icerikMetni,
-                      zaman: nowStr
-                    }});
-                    if (item.rol === "user" && hedefSohbet.baslik === "Yeni Sohbet 🌸") {{
-                      const kisa = item.icerik.trim().slice(0, 26);
-                      hedefSohbet.baslik = "🎙️ " + kisa + (item.icerik.trim().length > 26 ? "..." : "");
-                    }}
-                  }}
-                  degisti = true;
-                }}
-              }}
-            }}
-
-            if (degisti) {{
-              await fetch(SB_URL + "/rest/v1/pixie_hafiza", {{
+            if (newMemoryNote) {{
+              await fetch(SB_URL + "/rest/v1/memories?on_conflict=metin", {{
                 method: "POST",
-                headers: {{
-                  "apikey": SB_KEY,
-                  "Authorization": "Bearer " + SB_KEY,
-                  "Content-Type": "application/json",
-                  "Prefer": "resolution=merge-duplicates,return=minimal"
-                }},
-                body: JSON.stringify({{
-                  id: "defne_ana_hafiza",
-                  veri: veri,
-                  guncelleme: new Date().toISOString()
-                }})
+                headers: {{ ...headers, "Prefer": "resolution=ignore-duplicates,return=minimal" }},
+                body: JSON.stringify({{ metin: newMemoryNote, kategori: "genel" }})
               }});
             }}
+
+            if (includeMessages && AKTIF_SOHBET_ID) {{
+              const nowStr = formatTrNow();
+              const eklenecekler = [];
+              while (syncedMessageCount < chatLog.length) {{
+                const item = chatLog[syncedMessageCount];
+                syncedMessageCount++;
+                if (!item || !item.icerik || !item.icerik.trim()) continue;
+                if (item.rol === "memory") {{
+                  eklenecekler.push({{
+                    chat_id: AKTIF_SOHBET_ID,
+                    rol: "assistant",
+                    icerik: "🧠 *Bulut Hafızaya Kaydedildi:* " + item.icerik.trim(),
+                    zaman: nowStr
+                  }});
+                }} else {{
+                  const icerikMetni = item.rol === "user"
+                    ? ("🎙️ *(Canlı Görüşme)*\\n\\n" + item.icerik.trim())
+                    : item.icerik.trim();
+                  eklenecekler.push({{
+                    chat_id: AKTIF_SOHBET_ID,
+                    rol: item.rol === "user" ? "user" : "assistant",
+                    icerik: icerikMetni,
+                    zaman: nowStr
+                  }});
+                  if (item.rol === "user" && !baslikGuncellendi) {{
+                    baslikGuncellendi = true;
+                    const kisa = item.icerik.trim().slice(0, 26);
+                    const yeniBaslik = "🎙️ " + kisa + (item.icerik.trim().length > 26 ? "..." : "");
+                    await fetch(SB_URL + "/rest/v1/chats?id=eq." + encodeURIComponent(AKTIF_SOHBET_ID), {{
+                      method: "PATCH",
+                      headers: headers,
+                      body: JSON.stringify({{ baslik: yeniBaslik }})
+                    }});
+                  }}
+                }}
+              }}
+              if (eklenecekler.length > 0) {{
+                await fetch(SB_URL + "/rest/v1/messages", {{
+                  method: "POST",
+                  headers: headers,
+                  body: JSON.stringify(eklenecekler)
+                }});
+              }}
+            }}
           }} catch (err) {{
-            console.error("Supabase Live senkronizasyon hatası:", err);
+            console.error("Supabase Live INSERT hatası:", err);
           }}
         }});
         return sbSyncQueue;
@@ -1021,7 +1016,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
         cleanupMedia();
         if (ws) {{ try {{ ws.close(); }} catch(e) {{}} ws = null; }}
         flushCurrentTurns();
-        stopLiveUI("Görüşme doğrudan buluta kaydediliyor... ☁️💾");
+        stopLiveUI("Görüşme bulut tablolarına kaydediliyor... ☁️💾");
         await queueSupabaseSync(null, true);
         stopLiveUI("Kaydedildi! Üstten '⏹️ Live Kapat'a basarak sohbete dönebilirsin ✨");
         try {{
@@ -1040,7 +1035,7 @@ def canli_sohbet_paneli_ciz(api_key, profil_listesi, hata_listesi, ders_metni=""
     """
     components.html(live_html, height=355)
 
-# --- 6. AKILLI BAŞLIK ÜRETİCİ VE SUPABASE BULUT HAFIZA YÖNETİMİ ---
+# --- 6. AKILLI BAŞLIK ÜRETİCİ VE SUPABASE TABLO YÖNETİMİ (chats, messages, memories) ---
 def akilli_baslik_uret(ilk_icerik):
     temiz = ilk_icerik.strip()
     if not temiz:
@@ -1078,53 +1073,53 @@ def yeni_sohbet_olustur(baslik="Yeni Sohbet 🌸", mesajlar=None):
 def supabase_aktif_mi():
     return bool(SUPABASE_URL and SUPABASE_KEY)
 
-def supabase_oku():
+def _sb_istek(endpoint, method="GET", veri=None, prefer="return=representation"):
     if not supabase_aktif_mi():
         return None
     try:
-        endpoint = f"{SUPABASE_URL}/rest/v1/pixie_hafiza?id=eq.defne_ana_hafiza&select=veri"
-        istek = urllib.request.Request(
-            endpoint,
-            headers={
-                "apikey": SUPABASE_KEY,
-                "Authorization": f"Bearer {SUPABASE_KEY}",
-                "Accept": "application/json"
-            },
-            method="GET"
-        )
+        data_bytes = json.dumps(veri, ensure_ascii=False).encode("utf-8") if veri is not None else None
+        headers = {
+            "apikey": SUPABASE_KEY,
+            "Authorization": f"Bearer {SUPABASE_KEY}",
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "Prefer": prefer
+        }
+        istek = urllib.request.Request(f"{SUPABASE_URL}/rest/v1/{endpoint}", data=data_bytes, headers=headers, method=method)
         with urllib.request.urlopen(istek, timeout=6) as yanit:
-            satirlar = json.loads(yanit.read().decode("utf-8"))
-            if satirlar and isinstance(satirlar, list) and "veri" in satirlar[0]:
-                return satirlar[0]["veri"]
-    except Exception:
+            ham = yanit.read().decode("utf-8")
+            return json.loads(ham) if ham else []
+    except Exception as e:
+        print(f"Supabase [{method} {endpoint}] hatası:", e)
         return None
-    return None
 
-def supabase_yaz(veri):
-    if not supabase_aktif_mi():
-        return False
-    try:
-        endpoint = f"{SUPABASE_URL}/rest/v1/pixie_hafiza"
-        govde = json.dumps({
-            "id": "defne_ana_hafiza",
-            "veri": veri,
-            "guncelleme": datetime.now(timezone.utc).isoformat()
-        }, ensure_ascii=False).encode("utf-8")
-        istek = urllib.request.Request(
-            endpoint,
-            data=govde,
-            headers={
-                "apikey": SUPABASE_KEY,
-                "Authorization": f"Bearer {SUPABASE_KEY}",
-                "Content-Type": "application/json",
-                "Prefer": "resolution=merge-duplicates,return=minimal"
-            },
-            method="POST"
-        )
-        with urllib.request.urlopen(istek, timeout=6) as yanit:
-            return yanit.status in (200, 201, 204)
-    except Exception:
-        return False
+def sb_yeni_sohbet_ekle(chat_id, baslik):
+    return _sb_istek("chats", "POST", {"id": chat_id, "baslik": baslik})
+
+def sb_baslik_guncelle(chat_id, yeni_baslik):
+    return _sb_istek(f"chats?id=eq.{quote(chat_id)}", "PATCH", {"baslik": yeni_baslik})
+
+def sb_mesaj_ekle(chat_id, rol, icerik, zaman):
+    return _sb_istek("messages", "POST", {
+        "chat_id": chat_id,
+        "rol": "user" if rol == "user" else "assistant",
+        "icerik": icerik,
+        "zaman": zaman
+    })
+
+def sb_hafiza_notu_ekle(metin, kategori="genel"):
+    return _sb_istek(
+        "memories?on_conflict=metin",
+        "POST",
+        {"metin": metin, "kategori": kategori},
+        prefer="resolution=ignore-duplicates,return=minimal"
+    )
+
+def sb_hafiza_notu_sil(metin):
+    return _sb_istek(f"memories?metin=eq.{quote(metin)}", "DELETE")
+
+def sb_sohbet_sil(chat_id):
+    return _sb_istek(f"chats?id=eq.{quote(chat_id)}", "DELETE")
 
 def hafiza_kaydet(veri):
     st.session_state.pixie_hafiza_cache = veri
@@ -1133,30 +1128,62 @@ def hafiza_kaydet(veri):
             json.dump(veri, f, ensure_ascii=False, indent=2)
     except Exception:
         pass
-    supabase_yaz(veri)
 
 def hafiza_yukle(zorla_buluttan=False):
     if not zorla_buluttan and "pixie_hafiza_cache" in st.session_state and isinstance(st.session_state.pixie_hafiza_cache, dict):
         return st.session_state.pixie_hafiza_cache
 
-    ilk_sohbet = yeni_sohbet_olustur()
-    varsayilan = {
-        "profil": [
-            "Defne, 20 yaşında, Ankara'da yaşıyor.",
-            "Pixie'yi Defne geliştirdi ve kodladı.",
-            "Biyomedikal Cihaz Teknolojisi 2. sınıf ve AÖF Tıbbi Dokümantasyon okuyor.",
-            "İlgi alanları: Oyunlar (Sims 4, Stardew Valley), el işi takı, kitaplar, tavşanlar, şeftali.",
-            "Öğrenme stili: Görsel, analojik, oyun/günlük hayat benzetmeleriyle hızlı kavrıyor."
-        ],
-        "ayna_kelimeleri": ["ya", "wallahi", "deli olurum"],
-        "takildigi_konular": [],
-        "son_konu_ozeti": "",
-        "son_konu_tarihi": "",
-        "sohbetler": [ilk_sohbet],
-        "aktif_sohbet_id": ilk_sohbet["id"]
-    }
+    onceki_aktif_id = None
+    if "pixie_hafiza_cache" in st.session_state and isinstance(st.session_state.pixie_hafiza_cache, dict):
+        onceki_aktif_id = st.session_state.pixie_hafiza_cache.get("aktif_sohbet_id")
 
-    veri = supabase_oku()
+    varsayilan_profil = [
+        "Defne, 20 yaşında, Ankara'da yaşıyor.",
+        "Pixie'yi Defne geliştirdi ve kodladı.",
+        "Biyomedikal Cihaz Teknolojisi 2. sınıf ve AÖF Tıbbi Dokümantasyon okuyor.",
+        "İlgi alanları: Oyunlar (Sims 4, Stardew Valley), el işi takı, kitaplar, tavşanlar, şeftali.",
+        "Öğrenme stili: Görsel, analojik, oyun/günlük hayat benzetmeleriyle hızlı kavrıyor."
+    ]
+
+    veri = None
+    if supabase_aktif_mi():
+        sohbet_satirlari = _sb_istek("chats?select=id,baslik,olusturma&order=olusturma.desc", "GET")
+        mesaj_satirlari = _sb_istek("messages?select=chat_id,rol,icerik,zaman,id&order=id.asc", "GET")
+        hafiza_satirlari = _sb_istek("memories?select=metin&order=id.asc", "GET")
+
+        if isinstance(sohbet_satirlari, list) and isinstance(hafiza_satirlari, list):
+            mesaj_haritasi = {}
+            for m in (mesaj_satirlari or []):
+                mesaj_haritasi.setdefault(m["chat_id"], []).append({
+                    "rol": m["rol"],
+                    "icerik": m["icerik"],
+                    "zaman": m.get("zaman", "")
+                })
+            sohbetler = [
+                {
+                    "id": s["id"],
+                    "baslik": s["baslik"],
+                    "tarih": (s.get("olusturma") or "")[:16],
+                    "mesajlar": mesaj_haritasi.get(s["id"], [])
+                }
+                for s in sohbet_satirlari
+            ]
+            if not sohbetler:
+                yeni = yeni_sohbet_olustur()
+                sb_yeni_sohbet_ekle(yeni["id"], yeni["baslik"])
+                sohbetler = [yeni]
+
+            secili_id = onceki_aktif_id if any(s["id"] == onceki_aktif_id for s in sohbetler) else sohbetler[0]["id"]
+            veri = {
+                "profil": [h["metin"] for h in hafiza_satirlari if h.get("metin")],
+                "sohbetler": sohbetler,
+                "aktif_sohbet_id": secili_id,
+                "takildigi_konular": [],
+                "ayna_kelimeleri": ["ya", "wallahi", "deli olurum"],
+                "son_konu_ozeti": "",
+                "son_konu_tarihi": ""
+            }
+
     if not isinstance(veri, dict) and os.path.exists(HAFIZA_DOSYASI):
         try:
             with open(HAFIZA_DOSYASI, "r", encoding="utf-8") as f:
@@ -1164,27 +1191,24 @@ def hafiza_yukle(zorla_buluttan=False):
         except (json.JSONDecodeError, ValueError):
             veri = None
 
-    if isinstance(veri, dict):
-        if "sohbet_gecmisi" in veri and "sohbetler" not in veri:
-            eski_mesajlar = veri.pop("sohbet_gecmisi", [])
-            aktarilan = yeni_sohbet_olustur("Önceki Sohbet ✨", eski_mesajlar)
-            veri["sohbetler"] = [aktarilan]
-            veri["aktif_sohbet_id"] = aktarilan["id"]
+    if not isinstance(veri, dict):
+        ilk_sohbet = yeni_sohbet_olustur()
+        if supabase_aktif_mi():
+            sb_yeni_sohbet_ekle(ilk_sohbet["id"], ilk_sohbet["baslik"])
+            for p in varsayilan_profil:
+                sb_hafiza_notu_ekle(p)
+        veri = {
+            "profil": varsayilan_profil,
+            "ayna_kelimeleri": ["ya", "wallahi", "deli olurum"],
+            "takildigi_konular": [],
+            "son_konu_ozeti": "",
+            "son_konu_tarihi": "",
+            "sohbetler": [ilk_sohbet],
+            "aktif_sohbet_id": ilk_sohbet["id"]
+        }
 
-        for anahtar, deger in varsayilan.items():
-            if anahtar not in veri:
-                veri[anahtar] = deger
-
-        if not veri["sohbetler"]:
-            yeni = yeni_sohbet_olustur()
-            veri["sohbetler"] = [yeni]
-            veri["aktif_sohbet_id"] = yeni["id"]
-
-        st.session_state.pixie_hafiza_cache = veri
-        return veri
-
-    hafiza_kaydet(varsayilan)
-    return varsayilan
+    hafiza_kaydet(veri)
+    return veri
 
 def aktif_sohbeti_bul(veri):
     aktif_id = veri.get("aktif_sohbet_id")
@@ -1234,7 +1258,7 @@ aktif_sohbet = aktif_sohbeti_bul(hafiza_verisi)
 
 # --- 8. SOL MENÜ (SOHBET ODALARI + AYARLAR) ---
 with st.sidebar:
-    bulut_durumu = "☁️ Bulut Hafıza Aktif (Supabase)" if supabase_aktif_mi() else "💾 Yerel Hafıza (Secrets bekleniyor)"
+    bulut_durumu = "☁️ Bulut Hafıza Aktif (chats/messages/memories)" if supabase_aktif_mi() else "💾 Yerel Hafıza (Secrets bekleniyor)"
     st.caption(bulut_durumu)
 
     if st.button("🔄 Buluttan Eşitle", use_container_width=True):
@@ -1243,6 +1267,7 @@ with st.sidebar:
 
     if st.button("➕ Yeni Sohbet Başlat", use_container_width=True):
         yeni_oda = yeni_sohbet_olustur()
+        sb_yeni_sohbet_ekle(yeni_oda["id"], yeni_oda["baslik"])
         hafiza_verisi["sohbetler"].insert(0, yeni_oda)
         hafiza_verisi["aktif_sohbet_id"] = yeni_oda["id"]
         st.session_state.anlatim_sayaci = 0
@@ -1274,9 +1299,11 @@ with st.sidebar:
             st.warning(f"**'{sohbet_item['baslik']}'** silinsin mi? Emin misin?")
             onay_c1, onay_c2 = st.columns(2)
             if onay_c1.button("✅ Evet, Sil", key=f"evet_sohbet_{sohbet_item['id']}", use_container_width=True):
+                sb_sohbet_sil(sohbet_item["id"])
                 hafiza_verisi["sohbetler"].pop(s_idx)
                 if not hafiza_verisi["sohbetler"]:
                     yeni_oda = yeni_sohbet_olustur()
+                    sb_yeni_sohbet_ekle(yeni_oda["id"], yeni_oda["baslik"])
                     hafiza_verisi["sohbetler"] = [yeni_oda]
                 hafiza_verisi["aktif_sohbet_id"] = hafiza_verisi["sohbetler"][0]["id"]
                 st.session_state.silme_onayi = None
@@ -1291,6 +1318,7 @@ with st.sidebar:
         if st.button("Kaydet", use_container_width=True):
             if yeni_baslik_girdi.strip():
                 aktif_sohbet["baslik"] = yeni_baslik_girdi.strip()
+                sb_baslik_guncelle(aktif_sohbet["id"], aktif_sohbet["baslik"])
                 hafiza_kaydet(hafiza_verisi)
                 st.rerun()
 
@@ -1355,7 +1383,8 @@ with st.sidebar:
             st.warning("Silmek istediğine emin misin?")
             c1, c2 = st.columns(2)
             if c1.button("Evet", key=f"evet_not_{i}"):
-                hafiza_verisi["profil"].pop(i)
+                silinen = hafiza_verisi["profil"].pop(i)
+                sb_hafiza_notu_sil(silinen)
                 hafiza_kaydet(hafiza_verisi)
                 st.session_state.silme_onayi = None
                 st.rerun()
@@ -1387,13 +1416,14 @@ with ust_c2:
                 for n in yeni_notlar:
                     if n not in hafiza_verisi["profil"]:
                         hafiza_verisi["profil"].append(n)
+                        sb_hafiza_notu_ekle(n)
                 hafiza_kaydet(hafiza_verisi)
         st.session_state.live_aktif = not st.session_state.live_aktif
         st.rerun()
 with ust_c3:
     if st.button("➕ Yeni Sohbet", use_container_width=True):
-        hafiza_verisi = hafiza_yukle(zorla_buluttan=True)
         yeni_oda = yeni_sohbet_olustur()
+        sb_yeni_sohbet_ekle(yeni_oda["id"], yeni_oda["baslik"])
         hafiza_verisi["sohbetler"].insert(0, yeni_oda)
         hafiza_verisi["aktif_sohbet_id"] = yeni_oda["id"]
         st.session_state.anlatim_sayaci = 0
@@ -1413,7 +1443,8 @@ if st.session_state.live_aktif:
         ders_metni,
         SUPABASE_URL,
         SUPABASE_KEY,
-        aktif_sohbet["id"]
+        aktif_sohbet["id"],
+        aktif_sohbet["baslik"]
     )
 
 st.markdown(f"""
@@ -1539,9 +1570,6 @@ if st.session_state.hizli_istek and not girdi:
     st.session_state.hizli_istek = None
 
 if girdi:
-    hafiza_verisi = hafiza_yukle(zorla_buluttan=True)
-    aktif_sohbet = aktif_sohbeti_bul(hafiza_verisi)
-
     simdi = tr_simdi().strftime("%d.%m.%Y %H:%M")
     selam_sozu = tr_selamla()
 
@@ -1571,8 +1599,10 @@ if girdi:
             aktif_sohbet["baslik"] = f"Belge: {eklenen_dosyalar[0].name[:20]} 📎"
         else:
             aktif_sohbet["baslik"] = "Sesli Sohbet 🎙️"
+        sb_baslik_guncelle(aktif_sohbet["id"], aktif_sohbet["baslik"])
 
     aktif_sohbet["mesajlar"].append({"rol": "user", "icerik": kayit_metni, "zaman": simdi})
+    sb_mesaj_ekle(aktif_sohbet["id"], "user", kayit_metni, simdi)
 
     with st.chat_message("user", avatar="🐰"):
         st.caption(simdi)
@@ -1773,6 +1803,7 @@ if girdi:
                 yeni_not = satir.split("[[NOT:")[1].split("]]")[0].strip()
                 if yeni_not and yeni_not not in hafiza_verisi["profil"]:
                     hafiza_verisi["profil"].append(yeni_not)
+                    sb_hafiza_notu_ekle(yeni_not)
             elif "[[HATA:" in satir:
                 yeni_hata = satir.split("[[HATA:")[1].split("]]")[0].strip()
                 if yeni_hata and yeni_hata not in hafiza_verisi["takildigi_konular"]:
@@ -1790,6 +1821,7 @@ if girdi:
         mesaji_ciz(son_metin)
 
         aktif_sohbet["mesajlar"].append({"rol": "assistant", "icerik": son_metin, "zaman": simdi})
+        sb_mesaj_ekle(aktif_sohbet["id"], "assistant", son_metin, simdi)
         hafiza_kaydet(hafiza_verisi)
 
         if otomatik_seslendir:
