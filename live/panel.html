@@ -21,15 +21,29 @@
     box-shadow: 0 8px 25px rgba(244, 143, 177, 0.22);
   }
   .controls {
-    display: flex; gap: 8px; justify-content: center;
-    flex-wrap: wrap; align-items: center; margin: 8px 0 10px 0;
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+    flex-wrap: wrap;
+    align-items: center;
+    margin: 8px 0 10px 0;
   }
-  .orb-wrap { display: flex; justify-content: center; align-items: center; margin: 6px 0 8px 0; }
+  .orb-wrap {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    margin: 6px 0 8px 0;
+  }
   .orb {
-    width: 64px; height: 64px; border-radius: 50%;
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
     background: radial-gradient(circle at 30% 30%, #ff9ec2, #81c784);
-    display: flex; align-items: center; justify-content: center;
-    font-size: 28px; box-shadow: 0 0 18px rgba(255, 158, 194, 0.45);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 28px;
+    box-shadow: 0 0 18px rgba(255, 158, 194, 0.45);
     transition: transform 0.2s ease, box-shadow 0.2s ease;
   }
   .orb.listening { animation: pulsePink 1.4s infinite; }
@@ -44,20 +58,35 @@
     50% { transform: scale(1.13); box-shadow: 0 0 35px rgba(129, 199, 132, 0.95); }
     100% { transform: scale(1); box-shadow: 0 0 15px rgba(129, 199, 132, 0.6); }
   }
-  .status-text { font-size: 0.90rem; font-weight: 600; color: #a8e6cf; margin-bottom: 8px; }
+  .status-text {
+    font-size: 0.90rem;
+    font-weight: 600;
+    color: #a8e6cf;
+    margin-bottom: 8px;
+  }
   .transcript-box {
     background: rgba(15, 13, 18, 0.65);
     border: 1px solid rgba(244, 143, 177, 0.25);
-    border-radius: 14px; padding: 10px 12px;
-    height: 115px; max-height: 115px; overflow-y: auto;
-    font-size: 0.86rem; color: #ffd6e7; text-align: left; line-height: 1.45;
+    border-radius: 14px;
+    padding: 10px 12px;
+    height: 115px;
+    max-height: 115px;
+    overflow-y: auto;
+    font-size: 0.86rem;
+    color: #ffd6e7;
+    text-align: left;
+    line-height: 1.45;
   }
   .t-user { color: #a8e6cf; margin-bottom: 4px; }
   .t-ai { color: #ffb6d1; margin-bottom: 6px; }
   .t-mem { color: #ffe082; font-size: 0.82rem; margin-bottom: 5px; font-weight: 600; font-style: italic; }
   select, button {
-    border-radius: 12px; padding: 8px 13px; font-size: 0.88rem;
-    font-weight: 600; cursor: pointer; border: 1px solid #f48fb1;
+    border-radius: 12px;
+    padding: 8px 13px;
+    font-size: 0.88rem;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid #f48fb1;
   }
   select { background: #241c24; color: #ffd6e7; }
   .btn-start { background: linear-gradient(135deg, #f48fb1, #81c784); color: #141216; border: none; }
@@ -67,7 +96,7 @@
 </head>
 <body>
   <div class="live-box">
-    <div style="font-weight:700; color:#ff9ec2; font-size:1.0rem;">🧚‍♀️ Pixie Canlı Sesli Görüşme</div>
+    <div style="font-weight:700; color:#ff9ec2; font-size:1.0rem;">🧚‍♀️ Pixie Canlı Sesli Görüşme (☁️ INSERT Tabanlı Bulut Kayıt)</div>
     <div class="orb-wrap"><div id="orb" class="orb">🧚‍♀️</div></div>
     <div id="status" class="status-text">Hazır! Başlamak için "Görüşmeyi Başlat"a dokun ✨</div>
     <div class="controls">
@@ -80,12 +109,12 @@
       <button id="btnMute" class="btn-mute" onclick="toggleMute()" style="display:none;">🔇 Sustur</button>
       <button id="btnStop" class="btn-stop" onclick="stopLive()" style="display:none;">⏹️ Bitir ve Sohbete Kaydet</button>
     </div>
-    <div id="transcript" class="transcript-box">Konuşmalar ve önemli bilgiler messages / memories tablolarına kaydedilir... 🌸</div>
+    <div id="transcript" class="transcript-box">Konuşmalar ve önemli bilgiler doğrudan messages / memories tablolarına kaydedilir... 🌸</div>
   </div>
 
   <script>
-  const RAW_TOKEN = __API_KEY__;
-  const ACCESS_TOKEN = String(RAW_TOKEN || "").replace(/[^A-Za-z0-9._\/-]/g, "");
+  const RAW_KEY = __API_KEY__;
+  const API_KEY = String(RAW_KEY || "").replace(/[^A-Za-z0-9._/-]/g, "");
   const SYSTEM_INSTRUCTION = __SYS_PROMPT__;
   const SB_URL = __SB_URL__;
   const SB_KEY = __SB_KEY__;
@@ -93,8 +122,8 @@
   let baslikGuncellendi = __BASLIK_GUNCELLENDI__;
 
   const LIVE_CANDIDATES = [
-    { version: "v1alpha", model: "models/gemini-2.5-flash-native-audio-preview-09-2025" },
-    { version: "v1alpha", model: "models/gemini-2.0-flash-exp" }
+    { version: "v1beta", model: "models/gemini-2.5-flash-native-audio-preview-09-2025" },
+    { version: "v1beta", model: "models/gemini-2.0-flash-exp" }
   ];
 
   let ws = null;
@@ -126,7 +155,9 @@
       const d = new Date();
       const pad = (n) => String(n).padStart(2, "0");
       return pad(d.getDate()) + "." + pad(d.getMonth() + 1) + "." + d.getFullYear() + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
-    } catch (e) { return ""; }
+    } catch (e) {
+      return "";
+    }
   }
 
   function queueSupabaseSync(newMemoryNote, includeMessages) {
@@ -141,33 +172,35 @@
         };
 
         if (newMemoryNote) {
-          const r = await fetch(SB_URL + "/rest/v1/memories?on_conflict=metin", {
+          await fetch(SB_URL + "/rest/v1/memories?on_conflict=metin", {
             method: "POST",
             headers: { ...headers, "Prefer": "resolution=ignore-duplicates,return=minimal" },
             body: JSON.stringify({ metin: newMemoryNote, kategori: "genel" })
           });
-          if (!r.ok) console.error("memories yazılamadı:", r.status, await r.text());
         }
 
         if (includeMessages && AKTIF_SOHBET_ID) {
           const nowStr = formatTrNow();
           const eklenecekler = [];
-          let kacirilanIndex = syncedMessageCount;
-          while (kacirilanIndex < chatLog.length) {
-            const item = chatLog[kacirilanIndex];
-            kacirilanIndex++;
+          while (syncedMessageCount < chatLog.length) {
+            const item = chatLog[syncedMessageCount];
+            syncedMessageCount++;
             if (!item || !item.icerik || !item.icerik.trim()) continue;
             if (item.rol === "memory") {
               eklenecekler.push({
-                chat_id: AKTIF_SOHBET_ID, rol: "assistant",
+                chat_id: AKTIF_SOHBET_ID,
+                rol: "assistant",
                 icerik: "🧠 *Bulut Hafızaya Kaydedildi:* " + item.icerik.trim(),
                 zaman: nowStr
               });
             } else {
+              const icerikMetni = item.rol === "user"
+                ? ("🎙️ *(Canlı Görüşme)*\n\n" + item.icerik.trim())
+                : item.icerik.trim();
               eklenecekler.push({
                 chat_id: AKTIF_SOHBET_ID,
                 rol: item.rol === "user" ? "user" : "assistant",
-                icerik: item.rol === "user" ? ("🎙️ *(Canlı Görüşme)*\n\n" + item.icerik.trim()) : item.icerik.trim(),
+                icerik: icerikMetni,
                 zaman: nowStr
               });
               if (item.rol === "user" && !baslikGuncellendi) {
@@ -175,22 +208,19 @@
                 const kisa = item.icerik.trim().slice(0, 26);
                 const yeniBaslik = "🎙️ " + kisa + (item.icerik.trim().length > 26 ? "..." : "");
                 await fetch(SB_URL + "/rest/v1/chats?id=eq." + encodeURIComponent(AKTIF_SOHBET_ID), {
-                  method: "PATCH", headers: headers, body: JSON.stringify({ baslik: yeniBaslik })
+                  method: "PATCH",
+                  headers: headers,
+                  body: JSON.stringify({ baslik: yeniBaslik })
                 });
               }
             }
           }
           if (eklenecekler.length > 0) {
-            const r = await fetch(SB_URL + "/rest/v1/messages", {
-              method: "POST", headers: headers, body: JSON.stringify(eklenecekler)
+            await fetch(SB_URL + "/rest/v1/messages", {
+              method: "POST",
+              headers: headers,
+              body: JSON.stringify(eklenecekler)
             });
-            if (r.ok) {
-              syncedMessageCount = kacirilanIndex;
-            } else {
-              console.error("messages yazılamadı:", r.status, await r.text());
-            }
-          } else {
-            syncedMessageCount = kacirilanIndex;
           }
         }
       } catch (err) {
@@ -213,9 +243,13 @@
   function renderTranscript() {
     transcriptEl.innerHTML = "";
     for (const item of chatLog) {
-      if (item.rol === "user") appendLine("t-user", "🐰 Konuşan:", item.icerik);
-      else if (item.rol === "memory") appendLine("t-mem", "🧠 Buluta kaydedildi:", item.icerik);
-      else appendLine("t-ai", "🧚‍♀️ Pixie:", item.icerik);
+      if (item.rol === "user") {
+        appendLine("t-user", "🐰 Konuşan:", item.icerik);
+      } else if (item.rol === "memory") {
+        appendLine("t-mem", "🧠 Buluta kaydedildi:", item.icerik);
+      } else {
+        appendLine("t-ai", "🧚‍♀️ Pixie:", item.icerik);
+      }
     }
     if (currentUserText.trim()) appendLine("t-user", "🐰 Konuşan:", currentUserText + "...");
     if (currentAiText.trim()) appendLine("t-ai", "🧚‍♀️ Pixie:", currentAiText + "...");
@@ -224,8 +258,14 @@
   }
 
   function flushCurrentTurns() {
-    if (currentUserText.trim()) { chatLog.push({ rol: "user", icerik: currentUserText.trim() }); currentUserText = ""; }
-    if (currentAiText.trim()) { chatLog.push({ rol: "assistant", icerik: currentAiText.trim() }); currentAiText = ""; }
+    if (currentUserText.trim()) {
+      chatLog.push({ rol: "user", icerik: currentUserText.trim() });
+      currentUserText = "";
+    }
+    if (currentAiText.trim()) {
+      chatLog.push({ rol: "assistant", icerik: currentAiText.trim() });
+      currentAiText = "";
+    }
   }
 
   function setStatus(msg, state) {
@@ -295,7 +335,10 @@
     while (offsetResult < result.length) {
       const nextOffsetBuffer = Math.round((offsetResult + 1) * ratio);
       let accum = 0, count = 0;
-      for (let i = offsetBuffer; i < nextOffsetBuffer && i < buffer.length; i++) { accum += buffer[i]; count++; }
+      for (let i = offsetBuffer; i < nextOffsetBuffer && i < buffer.length; i++) {
+        accum += buffer[i];
+        count++;
+      }
       result[offsetResult] = accum / (count || 1);
       offsetResult++;
       offsetBuffer = nextOffsetBuffer;
@@ -304,10 +347,7 @@
   }
 
   async function startLive() {
-    if (!ACCESS_TOKEN) {
-      setStatus("❌ Güvenli token alınamadı. Live'ı kapatıp tekrar aç.", "");
-      return;
-    }
+    if (!API_KEY) { setStatus("❌ API anahtarı bulunamadı.", ""); return; }
     userStopped = false;
     candidateIdx = 0;
     chatLog = [];
@@ -334,9 +374,10 @@
   function connectWebSocket() {
     isSetupDone = false;
     const candidate = LIVE_CANDIDATES[candidateIdx];
-    const wsUrl = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage."
-      + candidate.version + ".GenerativeService.BidiGenerateContentConstrained?access_token="
-      + encodeURIComponent(ACCESS_TOKEN);
+    const cleanKey = encodeURIComponent(API_KEY.trim());
+    const host = ["generativelanguage", "googleapis", "com"].join(".");
+    const path = ["ws", "google.ai.generativelanguage." + candidate.version + ".GenerativeService.BidiGenerateContent"].join("/");
+    const wsUrl = "wss://" + host + "/" + path + "?key=" + cleanKey;
 
     setStatus("🔌 Bağlanıyor (" + candidate.model.split("/")[1] + ")...", "");
     try { ws = new WebSocket(wsUrl); }
@@ -353,17 +394,16 @@
           },
           inputAudioTranscription: {},
           outputAudioTranscription: {},
-          contextWindowCompression: { slidingWindow: {} },
           systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
           tools: [
             { googleSearch: {} },
             {
               functionDeclarations: [{
                 name: "hafizaya_kaydet",
-                description: "Konuşma sırasında söylenen kişileri, özellikleri, ilgi alanlarını, planları ve unutulmaması istenen bilgileri kalıcı hafızaya kaydeder.",
+                description: "Konuşma sırasında söylenen önemli bilgileri kalıcı hafızaya kaydeder.",
                 parameters: {
                   type: "OBJECT",
-                  properties: { bilgi: { type: "STRING", description: "Kaydedilecek kısa ve net bilgi cümlesi." } },
+                  properties: { bilgi: { type: "STRING", description: "Kaydedilecek kısa ve net bilgi." } },
                   required: ["bilgi"]
                 }
               }]
@@ -429,11 +469,7 @@
         }
         if (data.serverContent.outputTranscription && data.serverContent.outputTranscription.text) {
           ignoreAudioUntilTurnComplete = false;
-          if (currentUserText.trim()) {
-            chatLog.push({ rol: "user", icerik: currentUserText.trim() });
-            currentUserText = "";
-            queueSupabaseSync(null, true);
-          }
+          if (currentUserText.trim()) { chatLog.push({ rol: "user", icerik: currentUserText.trim() }); currentUserText = ""; queueSupabaseSync(null, true); }
           currentAiText += data.serverContent.outputTranscription.text;
           renderTranscript();
         }
@@ -486,7 +522,7 @@
       if (!isSetupDone || isMuted || !ws || ws.readyState !== WebSocket.OPEN) return;
       const inputData = e.inputBuffer.getChannelData(0);
       const base64Audio = floatTo16BitPcmBase64(downsampleTo16k(inputData, audioCtx.sampleRate));
-      ws.send(JSON.stringify({ realtimeInput: { audio: { mimeType: "audio/pcm;rate=16000", data: base64Audio } } }));
+      ws.send(JSON.stringify({ realtimeInput: { mediaChunks: [{ mimeType: "audio/pcm;rate=16000", data: base64Audio }] } }));
     };
     source.connect(processor);
     processor.connect(audioCtx.destination);
@@ -494,7 +530,8 @@
 
   function toggleMute() {
     isMuted = !isMuted;
-    document.getElementById("btnMute").textContent = isMuted ? "🎙️ Sesi Aç" : "🔇 Sustur";
+    const btn = document.getElementById("btnMute");
+    btn.textContent = isMuted ? "🎙️ Sesi Aç" : "🔇 Sustur";
     setStatus(isMuted ? "🔇 Mikrofon sessize alındı" : "🎙️ Seni dinliyorum...", isMuted ? "" : "listening");
   }
 
