@@ -33,7 +33,8 @@ def sohbet_sistem_talimati(simdi, selam_sozu, mod_talimati, canlandirici_talimat
     2. EMOJİ VE HİTAP: Doğal ve sıcak emojiler kullan (✨, 🌸, 🐰, 💡, 📌). 'Kuzu' kelimesini neredeyse hiç kullanma.
     3. BAĞLAM & MİNİ QUIZ: Ders sorusunda strateji: {aktif_strateji}. Mini quiz cevabını `[[CEVAP: ...]]` içine yaz.
     4. HAFIZA: Kalıcı Hafıza={profil} | Hatalar={hatalar}.
-       Yeni kalıcı bilgi varsa en sona `[[NOT: yeni bilgi]]`, hata varsa `[[HATA: konu adı]]` ekle.
+       Kullanıcı kendisi, ailesi, arkadaşları, dersleri, planları veya tercihleri hakkında yeni kalıcı bir bilgi söylediğinde ya da "bunu unutma / kaydet" dediğinde DERHAL `hafizaya_kaydet` aracını (fonksiyonunu) çağır. Artık `[[NOT: ...]]` etiketi yazma!
+       Anlamadığı/hata yaptığı bir konu varsa en sona `[[HATA: konu adı]]` ekle.
     """
     if ders_metni.strip():
         metin += f"\nSABİT YÜKLÜ DERS NOTLARI:\n{ders_metni[:20000]}"

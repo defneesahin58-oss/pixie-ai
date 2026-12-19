@@ -340,7 +340,6 @@ if u1.button("☰ Sohbetler", use_container_width=True):
         if (btn) btn.click();
         </script>
     """, height=0)
-
 if u2.button("⏹️ Live Kapat" if st.session_state.live_aktif else "🎙️ Live Modu", use_container_width=True):
     if st.session_state.live_aktif:
         hafiza_verisi = hafiza_yukle(zorla_buluttan=True)
@@ -475,13 +474,27 @@ if girdi:
             yer_tutucu.markdown("🔍 *Güvenilir kaynaklar taranıyor...* 🌐✨")
             tam_cevap = guvenilir_arastir(metin.strip(), hafiza_verisi["profil"]) or ""
 
+        def hafizaya_kaydet(bilgi: str, kategori: str = "genel") -> str:
+            """Kullanıcı hakkında söylenen yeni kalıcı bilgileri (kişi, ders, tercih, plan) Supabase memories tablosuna kaydeder."""
+            temiz_bilgi = str(bilgi).strip()
+            if temiz_bilgi and temiz_bilgi not in hafiza_verisi["profil"]:
+                hafiza_verisi["profil"].append(temiz_bilgi)
+                sb_hafiza_notu_ekle(temiz_bilgi, kategori or "genel")
+                st.toast(f"🧠 Hafızaya kaydedildi: {temiz_bilgi}")
+                return "Bilgi kalıcı bulut hafızaya başarıyla kaydedildi."
+            return "Bu bilgi zaten hafızada kayıtlı."
+
         if not tam_cevap:
             for model_adi in MODELLER:
                 try:
                     tam_cevap = ""
+                    aktif_araclar = [hafizaya_kaydet]
+                    if "araştır" in mesaj_kucuk:
+                        aktif_araclar.append(types.Tool(google_search=types.GoogleSearch()))
+
                     cfg = types.GenerateContentConfig(
                         system_instruction=SISTEM_TALIMATI,
-                        tools=[types.Tool(google_search=types.GoogleSearch())] if "araştır" in mesaj_kucuk else None
+                        tools=aktif_araclar
                     )
                     for parca in client.models.generate_content_stream(model=model_adi, contents=son_gecmis, config=cfg):
                         if parca.text:
@@ -494,16 +507,11 @@ if girdi:
 
         temiz_satirlar = []
         for satir in tam_cevap.splitlines():
-            if "[[NOT:" in satir:
-                yeni_not = satir.split("[[NOT:")[1].split("]]")[0].strip()
-                if yeni_not and yeni_not not in hafiza_verisi["profil"]:
-                    hafiza_verisi["profil"].append(yeni_not)
-                    sb_hafiza_notu_ekle(yeni_not)
-            elif "[[HATA:" in satir:
+            if "[[HATA:" in satir:
                 yeni_hata = satir.split("[[HATA:")[1].split("]]")[0].strip()
                 if yeni_hata and yeni_hata not in hafiza_verisi["takildigi_konular"]:
                     hafiza_verisi["takildigi_konular"].append(yeni_hata)
-            else:
+            elif "[[NOT:" not in satir:
                 temiz_satirlar.append(satir)
 
         son_metin = "\n".join(temiz_satirlar).strip() or "Küçük bir bağlantı aksaklığı oldu, tekrar dener misin? 🌸"
