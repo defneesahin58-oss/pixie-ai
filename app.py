@@ -537,8 +537,11 @@ if girdi:
 
                     cfg = types.GenerateContentConfig(
                         system_instruction=SISTEM_TALIMATI,
+                        temperature=1.0,
+                        max_output_tokens=600 if "Sohbet" in ruh_hali else 1500,
                         tools=aktif_araclar
                     )
+
                     for parca in client.models.generate_content_stream(model=model_adi, contents=son_gecmis, config=cfg):
                         if parca.text:
                             tam_cevap += parca.text
