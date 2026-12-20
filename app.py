@@ -477,6 +477,10 @@ if girdi:
 
     aktif_sohbet["mesajlar"].append({"rol": "user", "icerik": kayit_metni, "zaman": simdi})
     sb_mesaj_ekle(aktif_sohbet["id"], "user", kayit_metni, simdi)
+    # Kullanıcı mesajını beklemeden anında ekranda göster
+    with st.chat_message("user", avatar="🐰"):
+        st.caption(simdi)
+        st.markdown(kayit_metni)
 
     if sadece_dinle:
         hafiza_kaydet(hafiza_verisi)
