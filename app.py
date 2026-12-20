@@ -355,8 +355,10 @@ with st.sidebar:
 # --- 6. ÜST BAR, LIVE PANEL & BAŞLIK ---
 u1, u2, u3 = st.columns([0.34, 0.33, 0.33])
 if u1.button("☰ Sohbetler", use_container_width=True):
-    components.html("""
+    st.session_state.menu_tetik = st.session_state.get("menu_tetik", 0) + 1
+    components.html(f"""
         <script>
+        // Tetik: {st.session_state.menu_tetik}
         const doc = window.parent.document;
         const btn = doc.querySelector('[data-testid="stSidebarCollapsedControl"] button')
                  || doc.querySelector('[data-testid="collapsedControl"] button')
