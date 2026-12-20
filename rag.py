@@ -4,11 +4,24 @@ import math
 from collections import Counter
 from pypdf import PdfReader
 
-# Ders listesi (istersen buraya yeni ders ekleyebilirsin)
+# Ders listesi (Biyomedikal 2. Sınıf Güz & Tıbbi Dokümantasyon 1. Sınıf Güz)
 DERSLER = [
     "📚 Tümü",
-    "🔧 Biyomedikal Cihaz Teknolojisi",
-    "🗂️ Tıbbi Dokümantasyon ve Sekreterlik",
+    # --- Biyomedikal Cihaz Teknolojisi (2. Sınıf Güz) ---
+    "🔧 Sayısal Elektronik (Hümeyra Hoca)",
+    "🏥 Ameliyathane ve Yaşam Destek Cihazları (Cansu Hoca)",
+    "🩺 Tedavi Cihazları (Hamza Hoca)",
+    "📈 Fizyolojik Sinyal İzleyiciler (Cansu Hoca)",
+    "🛠️ Arıza Giderme ve Arıza Analizi (Hamza Hoca)",
+    "🧰 Bakım ve Sarf Malzemeleri (Hümeyra Hoca)",
+    "⚖️ Kalibrasyon (Hümeyra Hoca)",
+    "🎯 Kariyer Planlama (Alişan Hoca)",
+    # --- Tıbbi Dokümantasyon ve Sekreterlik (1. Sınıf Güz) ---
+    "📖 Temel Sağlık ve Hastalık Bilgisi",
+    "🗂️ Tıbbi Belgeleme",
+    "🧬 Tıp Terimleri",
+    "💻 Temel Bilgi Teknolojileri",
+    "🤝 Halkla İlişkiler ve İletişim",
     "📝 Genel Ders Notları",
 ]
 
