@@ -40,6 +40,7 @@ from memory import (
 from rag import DERSLER, pdf_veya_txt_parcala, notlarda_ara, rag_baglami_olustur
 from live.panel import gemini_ephemeral_token_uret, canli_sohbet_paneli_ciz
 from quiz import quiz_uret, quiz_panelini_ciz
+from srs import srs_normalize, srs_konu_ekle, srs_bildirim_karti_ciz
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -241,13 +242,14 @@ for anahtar, varsayilan in [
         st.session_state[anahtar] = varsayilan
 
 hafiza_verisi = hafiza_yukle()
+hafiza_verisi = srs_normalize(hafiza_verisi)
 aktif_sohbet = aktif_sohbeti_bul(hafiza_verisi)
 
 # --- 5. SOL MENÜ ---
 with st.sidebar:
     st.caption("☁️ Bulut Hafıza Aktif (chats/messages/memories)" if supabase_aktif_mi() else "💾 Yerel Hafıza")
     if st.button("🔄 Buluttan Eşitle", use_container_width=True):
-        hafiza_verisi = hafiza_yukle(zorla_buluttan=True)
+        hafiza_verisi = srs_normalize(hafiza_yukle(zorla_buluttan=True))
         st.rerun()
     if st.button("➕ Yeni Sohbet Başlat", use_container_width=True):
         yeni_oda = yeni_sohbet_olustur()
@@ -335,7 +337,9 @@ with st.sidebar:
             hc1, hc2 = st.columns([0.85, 0.15])
             hc1.markdown(f"⚠️ {h_konu}")
             if hc2.button("❌", key=f"sil_hata_{h_i}"):
-                hafiza_verisi["takildigi_konular"].pop(h_i)
+                silinen_konu = hafiza_verisi["takildigi_konular"].pop(h_i)
+                if "srs_konular" in hafiza_verisi and silinen_konu in hafiza_verisi["srs_konular"]:
+                    del hafiza_verisi["srs_konular"][silinen_konu]
                 hafiza_kaydet(hafiza_verisi)
                 st.rerun()
     else:
@@ -368,10 +372,9 @@ if u1.button("☰ Sohbetler", use_container_width=True):
         if (btn) btn.click();
         </script>
     """, height=0)
-
 if u2.button("⏹️ Live Kapat" if st.session_state.live_aktif else "🎙️ Live Modu", use_container_width=True):
     if st.session_state.live_aktif:
-        hafiza_verisi = hafiza_yukle(zorla_buluttan=True)
+        hafiza_verisi = srs_normalize(hafiza_yukle(zorla_buluttan=True))
         aktif_sohbet = aktif_sohbeti_bul(hafiza_verisi)
         for n in live_hafiza_cikar(aktif_sohbet["mesajlar"][-20:], hafiza_verisi["profil"]):
             if n not in hafiza_verisi["profil"]:
@@ -421,7 +424,9 @@ if not aktif_sohbet["mesajlar"] and not st.session_state.live_aktif:
     """, unsafe_allow_html=True)
 
 # --- 7. SOHBET AKIŞI ---
+srs_bildirim_karti_ciz(hafiza_verisi, hafiza_kaydet)
 quiz_panelini_ciz(hafiza_verisi, hafiza_kaydet)
+
 def mesaji_ciz(metin_icerik):
     if "[[CEVAP:" in metin_icerik and "]]" in metin_icerik:
         soru_kismi, kalan = metin_icerik.split("[[CEVAP:", 1)
@@ -543,8 +548,8 @@ if girdi:
         for satir in tam_cevap.splitlines():
             if "[[HATA:" in satir:
                 yeni_hata = satir.split("[[HATA:")[1].split("]]")[0].strip()
-                if yeni_hata and yeni_hata not in hafiza_verisi["takildigi_konular"]:
-                    hafiza_verisi["takildigi_konular"].append(yeni_hata)
+                if yeni_hata:
+                    srs_konu_ekle(hafiza_verisi, yeni_hata)
             elif "[[NOT:" not in satir:
                 temiz_satirlar.append(satir)
 
