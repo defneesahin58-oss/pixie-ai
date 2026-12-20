@@ -96,7 +96,7 @@
 </head>
 <body>
   <div class="live-box">
-    <div style="font-weight:700; color:#ff9ec2; font-size:1.0rem;">🧚‍♀️ Pixie Canlı Sesli Görüşme (☁️ INSERT Tabanlı Bulut Kayıt)</div>
+    <div style="font-weight:700; color:#ff9ec2; font-size:1.0rem;">🧚‍♀️ Pixie Canlı Sesli Görüşme (☁️ INSERT + 📚 RAG + 📝 Quiz)</div>
     <div class="orb-wrap"><div id="orb" class="orb">🧚‍♀️</div></div>
     <div id="status" class="status-text">Hazır! Başlamak için "Görüşmeyi Başlat"a dokun ✨</div>
     <div class="controls">
@@ -109,7 +109,7 @@
       <button id="btnMute" class="btn-mute" onclick="toggleMute()" style="display:none;">🔇 Sustur</button>
       <button id="btnStop" class="btn-stop" onclick="stopLive()" style="display:none;">⏹️ Bitir ve Sohbete Kaydet</button>
     </div>
-    <div id="transcript" class="transcript-box">Konuşmalar ve önemli bilgiler doğrudan messages / memories tablolarına kaydedilir... 🌸</div>
+    <div id="transcript" class="transcript-box">Konuşmalar, not aramaları ve önemli bilgiler doğrudan messages / memories tablolarına kaydedilir... 🌸</div>
   </div>
 
   <script>
@@ -120,6 +120,7 @@
   const SB_KEY = __SB_KEY__;
   const AKTIF_SOHBET_ID = __SOHBET_ID__;
   let baslikGuncellendi = __BASLIK_GUNCELLENDI__;
+  const NOT_PARCALARI = __NOT_PARCALARI__;
 
   const LIVE_CANDIDATES = [
     { version: "v1beta", model: "models/gemini-2.5-flash-native-audio-preview-09-2025" },
@@ -398,15 +399,47 @@
           tools: [
             { googleSearch: {} },
             {
-              functionDeclarations: [{
-                name: "hafizaya_kaydet",
-                description: "Konuşma sırasında söylenen önemli bilgileri kalıcı hafızaya kaydeder.",
-                parameters: {
-                  type: "OBJECT",
-                  properties: { bilgi: { type: "STRING", description: "Kaydedilecek kısa ve net bilgi." } },
-                  required: ["bilgi"]
+              functionDeclarations: [
+                {
+                  name: "hafizaya_kaydet",
+                  description: "Konuşma sırasında söylenen önemli bilgileri kalıcı hafızaya kaydeder.",
+                  parameters: {
+                    type: "OBJECT",
+                    properties: { bilgi: { type: "STRING", description: "Kaydedilecek kısa ve net bilgi." } },
+                    required: ["bilgi"]
+                  }
+                },
+                {
+                  name: "notlarda_ara",
+                  description: "Kullanıcının yüklediği ders notlarında (PDF/TXT) soru veya kavram arar ve ilgili sayfaları döndürür.",
+                  parameters: {
+                    type: "OBJECT",
+                    properties: { sorgu: { type: "STRING", description: "Aranacak kavram veya soru." } },
+                    required: ["sorgu"]
+                  }
+                },
+                {
+                  name: "quiz_baslat",
+                  description: "Kullanıcı sesli quiz veya soru istediğinde belirtilen dersten/konudan soru sormak için notları getirir.",
+                  parameters: {
+                    type: "OBJECT",
+                    properties: {
+                      konu: { type: "STRING", description: "Quiz yapılacak konu veya ders adı." },
+                      soru_sayisi: { type: "NUMBER", description: "Sorulacak soru sayısı (varsayılan 3)." }
+                    },
+                    required: ["konu"]
+                  }
+                },
+                {
+                  name: "hata_arsivine_ekle",
+                  description: "Kullanıcının sesli quizde yanlış yaptığı veya anlamadığı konuyu hata arşivine kaydeder.",
+                  parameters: {
+                    type: "OBJECT",
+                    properties: { konu: { type: "STRING", description: "Hata yapılan veya zorlanılan kısa konu adı." } },
+                    required: ["konu"]
+                  }
                 }
-              }]
+              ]
             }
           ]
         }
@@ -442,6 +475,48 @@
               setStatus("🧠 Buluta kaydedildi: " + bilgi, "listening");
             }
             responses.push({ id: fc.id, name: fc.name, response: { result: "Bilgi bulut hafızaya kaydedildi." } });
+          }
+
+          if (fc.name === "notlarda_ara") {
+            const sorgu = (fc.args && fc.args.sorgu) ? String(fc.args.sorgu).toLowerCase().trim() : "";
+            const kelimeler = sorgu.split(/\s+/).filter(k => k.length > 2);
+            const eslesenler = NOT_PARCALARI
+              .map(p => {
+                const m = (p.metin || "").toLowerCase();
+                const skor = kelimeler.reduce((acc, k) => acc + (m.includes(k) ? 1 : 0), 0);
+                return { skor, p };
+              })
+              .filter(x => x.skor > 0)
+              .sort((a, b) => b.skor - a.skor)
+              .slice(0, 3)
+              .map(x => `[${x.p.dosya}, s.${x.p.sayfa}]: ${x.p.metin}`);
+            const sonuc = eslesenler.length > 0 ? eslesenler.join("\n---\n") : "Yüklü ders notlarında bu kavramla ilgili doğrudan bir kayıt bulunamadı.";
+            setStatus("📚 Notlarda arandı: " + sorgu, "listening");
+            responses.push({ id: fc.id, name: fc.name, response: { result: sonuc } });
+          }
+
+          if (fc.name === "quiz_baslat") {
+            const konu = (fc.args && fc.args.konu) ? String(fc.args.konu) : "Genel";
+            const adet = (fc.args && fc.args.soru_sayisi) ? Number(fc.args.soru_sayisi) : 3;
+            const ornekler = NOT_PARCALARI.slice(0, 4).map(p => `[${p.dosya}, s.${p.sayfa}]: ${p.metin}`).join("\n---\n");
+            setStatus("📝 Sesli Quiz başladı: " + konu, "listening");
+            responses.push({
+              id: fc.id,
+              name: fc.name,
+              response: { result: `Kullanıcıya '${konu}' hakkında ${adet} adet tek tek sesli soru sor. Cevabı bekle, doğru/yanlış değerlendir; yanlışsa hata_arsivine_ekle aracını çağır. Kaynak notlar:\n${ornekler}` }
+            });
+          }
+
+          if (fc.name === "hata_arsivine_ekle") {
+            const konu = (fc.args && fc.args.konu) ? String(fc.args.konu).trim() : "";
+            if (konu) {
+              flushCurrentTurns();
+              chatLog.push({ rol: "memory", icerik: "Hata Arşivi: " + konu });
+              renderTranscript();
+              queueSupabaseSync("Hata Arşivi: " + konu, true);
+              setStatus("⚠️ Hata arşivine eklendi: " + konu, "listening");
+            }
+            responses.push({ id: fc.id, name: fc.name, response: { result: `'${konu}' hata arşivine kaydedildi.` } });
           }
         }
         if (responses.length > 0 && ws && ws.readyState === WebSocket.OPEN) {
