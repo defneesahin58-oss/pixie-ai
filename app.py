@@ -361,11 +361,12 @@ if u1.button("☰ Sohbetler", use_container_width=True):
         const btn = doc.querySelector('[data-testid="stSidebarCollapsedControl"] button')
                  || doc.querySelector('[data-testid="collapsedControl"] button')
                  || doc.querySelector('[data-testid="stExpandSidebarButton"]')
-                 || doc.querySelector('header button[kind="header"]')
-                 || doc.querySelector('header button');
+                 || doc.querySelector('button[aria-label*="sidebar" i]')
+                 || doc.querySelector('button[aria-label*="Open" i]');
         if (btn) btn.click();
         </script>
     """, height=0)
+
 if u2.button("⏹️ Live Kapat" if st.session_state.live_aktif else "🎙️ Live Modu", use_container_width=True):
     if st.session_state.live_aktif:
         hafiza_verisi = hafiza_yukle(zorla_buluttan=True)
