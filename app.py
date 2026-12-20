@@ -39,6 +39,7 @@ from memory import (
 )
 from rag import DERSLER, pdf_veya_txt_parcala, notlarda_ara, rag_baglami_olustur
 from live.panel import gemini_ephemeral_token_uret, canli_sohbet_paneli_ciz
+from quiz import quiz_uret, quiz_panelini_ciz
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -319,6 +320,28 @@ with st.sidebar:
         st.success(f"📑 {len(yuklenen_dosyalar)} dosya, {len(not_parcalari)} aranabilir parçaya bölündü.")
 
     st.divider()
+    st.header("📝 Hızlı Quiz & Hata Arşivi")
+    quiz_soru_sayisi = st.slider("Soru sayısı", 1, 5, 3)
+    if st.button("🚀 Seçili Dersten Quiz Başlat", use_container_width=True):
+        with st.spinner("Sorular hazırlanıyor... ✨"):
+            kaynak = rag_baglami_olustur(not_parcalari[:8]) if not_parcalari else ""
+            hedef = secili_ders if secili_ders != "📚 Tümü" else "Biyomedikal ve Tıbbi Dokümantasyon"
+            st.session_state.aktif_quiz = quiz_uret(client, MODELLER, hedef, kaynak, quiz_soru_sayisi)
+            st.session_state.quiz_cevaplari = {}
+        st.rerun()
+
+    if hafiza_verisi["takildigi_konular"]:
+        for h_i, h_konu in enumerate(hafiza_verisi["takildigi_konular"]):
+            hc1, hc2 = st.columns([0.85, 0.15])
+            hc1.markdown(f"⚠️ {h_konu}")
+            if hc2.button("❌", key=f"sil_hata_{h_i}"):
+                hafiza_verisi["takildigi_konular"].pop(h_i)
+                hafiza_kaydet(hafiza_verisi)
+                st.rerun()
+    else:
+        st.caption("Henüz hata arşivinde konu yok ✨")
+
+    st.divider()
     st.header("🧠 Hafıza Paneli")
     for i, not_item in enumerate(hafiza_verisi["profil"]):
         c1, c2 = st.columns([0.85, 0.15])
@@ -395,6 +418,7 @@ if not aktif_sohbet["mesajlar"] and not st.session_state.live_aktif:
     """, unsafe_allow_html=True)
 
 # --- 7. SOHBET AKIŞI ---
+quiz_panelini_ciz(hafiza_verisi, hafiza_kaydet)
 def mesaji_ciz(metin_icerik):
     if "[[CEVAP:" in metin_icerik and "]]" in metin_icerik:
         soru_kismi, kalan = metin_icerik.split("[[CEVAP:", 1)
